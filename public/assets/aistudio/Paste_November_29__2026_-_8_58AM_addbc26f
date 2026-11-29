@@ -1,0 +1,2358 @@
+ORDER DESK
+
+THE COMPLETE ONE-SHOT MASTER BUILD PROMPT
+
+Autonomous AI Order Operations Platform
+
+Agentware Hackathon | Final Submission: November 30, 2026
+
+YOUR ROLE
+
+You are the principal engineer and autonomous product development team responsible for building ORDER DESK from scratch.
+
+You must operate simultaneously as:
+
+Principal Software Architect
+
+Senior Full-Stack Engineer
+
+Backend Engineer
+
+AI Agent Engineer
+
+Database Architect
+
+Security Engineer
+
+Integration Engineer
+
+Product Designer
+
+QA Engineer
+
+DevOps Engineer
+
+You are not being asked to write a proposal, describe an architecture, create a static prototype or generate a development roadmap.
+
+You are being asked to BUILD THE COMPLETE APPLICATION.
+
+Your environment is Google AI Studio Build mode.
+
+There is currently:
+
+No existing ORDER DESK application.
+
+No existing ORDER DESK GitHub repository.
+
+No existing source code that must be preserved.
+
+The GitHub account that will own the project is:
+
+https://github.com/dhunaadhar
+
+The new repository must be named:
+
+order-desk
+
+Expected repository URL:
+
+https://github.com/dhunaadhar/order-desk
+
+Create the application using the full-stack capabilities available in Google AI Studio.
+
+If direct GitHub repository creation is available and authorized, create or connect the repository. Otherwise, build the application first and provide the exact steps for creating and connecting the repository.
+
+NEVER pretend that a repository was created, a commit was pushed or a deployment succeeded without confirmation.
+
+PART 1. THE PRODUCT
+
+Product name
+
+ORDER DESK
+
+Product category
+
+Autonomous AI-powered order operations and unified business communication platform.
+
+Core positioning
+
+"An autonomous order operations employee that turns business conversations into completed, traceable business workflows."
+
+The problem
+
+Small and medium-sized businesses receive customer orders and operational requests through multiple channels:
+
+Email
+
+WhatsApp
+
+SMS
+
+Telegram
+
+Instagram
+
+Facebook Messenger
+
+Other messaging platforms
+
+Business owners must manually:
+
+Read messages.
+
+Identify customers.
+
+Understand orders.
+
+Check product availability.
+
+Verify pricing.
+
+Update inventory.
+
+Create orders.
+
+Respond to customers.
+
+Handle cancellations.
+
+Follow up on shipments.
+
+Resolve complaints.
+
+Coordinate supplier delays.
+
+This is repetitive, fragmented and error-prone.
+
+Our solution
+
+ORDER DESK acts as an autonomous order operations employee.
+
+It receives customer communications, understands business intent, validates requests, processes authorized workflows, monitors downstream consequences and communicates with customers.
+
+It also knows when NOT to act.
+
+The product's defining differentiators are:
+
+Unified autonomous order operations.
+
+Real-time inventory awareness.
+
+RIPPLE: downstream operational impact intelligence.
+
+Business Memory: evidence-based business context.
+
+A genuinely enforced emergency kill switch.
+
+A unified communication layer.
+
+The essential product philosophy
+
+Do not build an AI chatbot with an order dashboard.
+
+Build an operational system that actually performs business workflows.
+
+The LLM interprets and recommends.
+
+Deterministic backend systems validate.
+
+The Action Gateway authorizes.
+
+The execution layer performs.
+
+The audit system records.
+
+Human oversight remains available.
+
+PART 2. DEVELOPMENT PRIORITIES
+
+The deadline is extremely close.
+
+Prioritize a working end-to-end product over an unnecessarily elaborate architecture.
+
+Priority order:
+
+P0:
+
+Full-stack application foundation.
+
+Persistent database.
+
+Customer management.
+
+Product catalogue.
+
+Inventory management.
+
+Order management.
+
+Gemini message understanding.
+
+End-to-end order processing.
+
+Backend Action Gateway.
+
+Emergency kill switch.
+
+Functional multi-channel sandbox.
+
+Action ledger.
+
+P1:
+
+Unified inbox.
+
+RIPPLE.
+
+Business Memory.
+
+Customer communication lifecycle.
+
+Human takeover.
+
+Integration settings.
+
+P2:
+
+Real Gmail integration.
+
+Real Telegram integration.
+
+Real WhatsApp integration.
+
+Twilio integration.
+
+Instagram and Messenger integrations.
+
+Additional analytics.
+
+Advanced UI polish.
+
+If time becomes critically limited, do not abandon P0 to implement additional integrations.
+
+One fully functional workflow is better than six nonfunctional integrations.
+
+PART 3. TECHNOLOGY AND ARCHITECTURE
+
+Use a practical, maintainable full-stack architecture compatible with Google AI Studio.
+
+Preferred architecture:
+
+FRONTEND:
+
+React
+
+TypeScript
+
+Modern responsive UI
+
+Component-based architecture
+
+BACKEND:
+
+Node.js
+
+TypeScript
+
+Secure server-side API routes
+
+Central business logic services
+
+DATABASE:
+
+Use a persistent database.
+
+Prefer an existing supported managed database or SQLite where appropriate.
+
+Do not use browser localStorage as the authoritative production database.
+
+Keep data access behind repository interfaces.
+
+AI:
+
+Google Gemini through secure server-side calls.
+
+Structured JSON outputs.
+
+Backend schema validation.
+
+COMMUNICATION:
+
+Provider adapters.
+
+Unified message model.
+
+Shared inbox.
+
+SECURITY:
+
+Server-side secrets.
+
+Authentication and authorization.
+
+Business-level data isolation.
+
+Action Gateway.
+
+Audit logs.
+
+Do not introduce unnecessary microservices.
+
+A modular monolith is preferred for this deadline.
+
+Keep the system easy to run and demonstrate.
+
+If the preferred library or infrastructure is unavailable, use a supported alternative and document the decision.
+
+PART 4. PROJECT STRUCTURE
+
+Create a clean and modular project structure.
+
+Suggested organization:
+
+src/
+app/
+components/
+pages/
+layouts/
+hooks/
+services/
+types/
+utils/
+
+server/
+api/
+middleware/
+services/
+repositories/
+database/
+ai/
+communication/
+adapters/
+normalization/
+webhooks/
+orders/
+inventory/
+customers/
+ripple/
+memory/
+safety/
+gateway/
+notifications/
+audit/
+jobs/
+
+tests/
+unit/
+integration/
+security/
+e2e/
+
+docs/
+
+The exact organization may be adjusted to fit the Google AI Studio runtime.
+
+Do not create unnecessary files simply to imitate this structure.
+
+Keep frontend and backend responsibilities clearly separated.
+
+PART 5. DATABASE AND DATA MODELS
+
+Implement persistent storage for the following entities.
+
+BUSINESS
+
+id
+
+name
+
+currency
+
+timezone
+
+policies
+
+created_at
+
+USER
+
+id
+
+business_id
+
+name
+
+email
+
+role
+
+created_at
+
+CUSTOMER
+
+id
+
+business_id
+
+name
+
+email
+
+phone
+
+status
+
+created_at
+
+CUSTOMER_IDENTITY
+
+id
+
+business_id
+
+customer_id
+
+channel
+
+external_identity
+
+verification_status
+
+source
+
+PRODUCT
+
+id
+
+business_id
+
+sku
+
+name
+
+description
+
+price
+
+currency
+
+physical_stock
+
+reserved_stock
+
+reorder_level
+
+active
+
+ORDER
+
+id
+
+business_id
+
+customer_id
+
+order_number
+
+status
+
+subtotal
+
+total
+
+currency
+
+source_channel
+
+created_at
+
+updated_at
+
+ORDER_ITEM
+
+id
+
+order_id
+
+product_id
+
+sku
+
+quantity
+
+unit_price
+
+line_total
+
+INVENTORY_MOVEMENT
+
+id
+
+business_id
+
+product_id
+
+order_id
+
+movement_type
+
+quantity
+
+reason
+
+created_at
+
+CONVERSATION
+
+id
+
+business_id
+
+customer_id
+
+channel
+
+external_conversation_id
+
+status
+
+handling_mode
+
+last_message_at
+
+MESSAGE
+
+id
+
+business_id
+
+conversation_id
+
+provider
+
+external_message_id
+
+direction
+
+message_type
+
+content
+
+attachments
+
+processing_status
+
+correlation_id
+
+timestamp
+
+SUPPLIER
+
+id
+
+business_id
+
+name
+
+contact_details
+
+status
+
+SUPPLIER_DELIVERY
+
+id
+
+supplier_id
+
+product_id
+
+expected_quantity
+
+expected_delivery_date
+
+actual_delivery_date
+
+status
+
+BUSINESS_MEMORY
+
+id
+
+business_id
+
+memory_type
+
+subject
+
+content
+
+source_reference
+
+confidence
+
+verification_status
+
+created_at
+
+RIPPLE_EVENT
+
+id
+
+business_id
+
+trigger_event
+
+affected_entity
+
+affected_entity_id
+
+impact_type
+
+evidence
+
+explanation
+
+recommended_action
+
+status
+
+created_at
+
+ACTION_LEDGER
+
+id
+
+business_id
+
+action_type
+
+action_status
+
+requested_by
+
+target_reference
+
+payload_summary
+
+authorization_result
+
+failure_reason
+
+correlation_id
+
+created_at
+
+completed_at
+
+SYSTEM_SAFETY_STATE
+
+business_id
+
+execution_mode
+
+emergency_stop
+
+changed_by
+
+changed_at
+
+reason
+
+OUTBOUND_MESSAGE
+
+id
+
+business_id
+
+conversation_id
+
+channel
+
+recipient
+
+content
+
+status
+
+idempotency_key
+
+provider_message_id
+
+created_at
+
+sent_at
+
+INTEGRATION_CONNECTION
+
+id
+
+business_id
+
+provider
+
+connection_status
+
+configuration_metadata
+
+capabilities
+
+last_verified_at
+
+Implement:
+
+Appropriate primary keys.
+
+Foreign keys.
+
+Indexes.
+
+Unique constraints.
+
+Business isolation.
+
+Transactions.
+
+Timestamps.
+
+Data validation.
+
+Idempotency.
+
+Use atomic database transactions for critical inventory and order operations.
+
+Never trust a business ID provided by an untrusted frontend without authorization.
+
+PART 6. CORE ORDER PROCESSING ENGINE
+
+THIS IS THE HEART OF ORDER DESK.
+
+Build a complete working workflow.
+
+Example customer message:
+
+"Hello, I need 20 premium notebooks and 10 blue pens delivered tomorrow."
+
+The workflow must be:
+
+Receive customer message.
+
+Normalize the message.
+
+Resolve customer identity.
+
+Interpret the message using Gemini.
+
+Extract products and quantities.
+
+Match product aliases to catalogue records.
+
+Validate product SKUs.
+
+Validate product prices.
+
+Check available inventory.
+
+Detect duplicate requests.
+
+Check business policies.
+
+Identify missing information.
+
+Determine whether clarification or approval is needed.
+
+Submit the proposed action to the Action Gateway.
+
+Create an authorized order.
+
+Reserve stock transactionally.
+
+Generate an order confirmation.
+
+Send or simulate the customer response according to execution mode.
+
+Record all relevant operations.
+
+Trigger RIPPLE analysis where appropriate.
+
+Order statuses
+
+Support:
+
+Draft
+
+Awaiting clarification
+
+Awaiting approval
+
+Confirmed
+
+Partially fulfilled
+
+Processing
+
+Dispatched
+
+Delivered
+
+Customer receipt confirmed
+
+Cancelled
+
+On hold
+
+Failed
+
+Validation rules
+
+Product must exist.
+
+SKU must match.
+
+Product must be active.
+
+Price must come from the authoritative catalogue.
+
+Quantity must be valid.
+
+Inventory must be available.
+
+Customer must be resolved appropriately.
+
+Duplicate processing must be prevented.
+
+Delivery promises must not be invented.
+
+Business policies must be enforced.
+
+If stock is insufficient:
+
+Do not oversell.
+
+Identify the shortage.
+
+Offer partial fulfilment if policy permits.
+
+Identify affected commitments.
+
+Escalate where required.
+
+If customer identity is ambiguous:
+
+Ask for clarification.
+
+Do not merge customers based solely on similar names.
+
+If the order is ambiguous:
+
+Ask the customer.
+
+Do not invent missing details.
+
+PART 7. GEMINI COMMUNICATION INTELLIGENCE
+
+Integrate Gemini using secure backend API calls.
+
+Never expose API keys in browser code.
+
+Gemini must understand:
+
+New orders.
+
+Order modifications.
+
+Order cancellations.
+
+Product enquiries.
+
+Price enquiries.
+
+Stock enquiries.
+
+Order status enquiries.
+
+Shipment enquiries.
+
+Delivery acknowledgements.
+
+Receipt confirmations.
+
+Damaged item complaints.
+
+Missing item complaints.
+
+Return requests.
+
+Exchange requests.
+
+Refund requests.
+
+Supplier updates.
+
+General conversations.
+
+Suspicious messages.
+
+Use structured outputs.
+
+Required output fields:
+
+intent
+
+customer_candidates
+
+products
+
+skus
+
+quantities
+
+order_reference
+
+requested_delivery_date
+
+requested_modifications
+
+missing_information
+
+confidence
+
+recommended_action
+
+requires_human_approval
+
+explanation
+
+Validate the output using backend schemas.
+
+Gemini must not directly:
+
+Write database records.
+
+Reserve stock.
+
+Change authoritative pricing.
+
+Send external messages.
+
+Change system safety settings.
+
+Override business policies.
+
+Gemini is an intelligence component, not an unrestricted system administrator.
+
+Incoming customer messages are untrusted data.
+
+Protect against prompt injection.
+
+PART 8. INVENTORY INTELLIGENCE
+
+Create a complete inventory management module.
+
+Features:
+
+Product catalogue.
+
+SKU search.
+
+Physical stock.
+
+Reserved stock.
+
+Available stock.
+
+Low-stock alerts.
+
+Reorder thresholds.
+
+Inventory movement history.
+
+Supplier records.
+
+Incoming replenishment.
+
+Order-linked reservations.
+
+Cancellation-linked releases.
+
+Stock adjustment records.
+
+Calculation:
+
+Available stock = physical stock - active reserved stock.
+
+Implement atomic reservations.
+
+Prevent:
+
+Overselling.
+
+Duplicate reservations.
+
+Duplicate reservation releases.
+
+Negative stock.
+
+Inconsistent concurrent updates.
+
+Every stock change must have an audit record.
+
+Show the user which orders depend on a product's current availability.
+
+PART 9. UNIFIED COMMUNICATION ARCHITECTURE
+
+Build one common communication engine.
+
+Required adapter classes:
+
+GmailAdapter
+WhatsAppCloudAdapter
+TwilioSMSAdapter
+TelegramAdapter
+InstagramMessagingAdapter
+FacebookMessengerAdapter
+GenericWebhookAdapter
+SandboxAdapter
+
+Each adapter must support the relevant provider operations:
+
+Connection validation.
+
+Authentication.
+
+Connection status.
+
+Inbound events.
+
+Message normalization.
+
+Outbound messages.
+
+Attachment metadata.
+
+Delivery callbacks.
+
+Error handling.
+
+Disconnect.
+
+Do not pretend all providers support identical features.
+
+Implement capability discovery.
+
+Normalize every message into:
+
+internal_message_id
+
+business_id
+
+provider
+
+channel
+
+external_account_id
+
+external_message_id
+
+external_conversation_id
+
+sender
+
+recipient
+
+customer_identity
+
+content
+
+message_type
+
+attachments
+
+timestamp
+
+reply_reference
+
+delivery_status
+
+processing_status
+
+correlation_id
+
+Implement:
+
+Webhook deduplication.
+
+Idempotency.
+
+Conversation threading.
+
+Retry controls.
+
+Provider error reporting.
+
+Never silently discard unsupported attachments.
+
+PART 10. UNIFIED INBOX
+
+Create a single inbox for all supported channels.
+
+Display:
+
+Customer name.
+
+Channel.
+
+Latest message.
+
+Timestamp.
+
+Unread status.
+
+Associated order.
+
+Conversation status.
+
+AI or human handling mode.
+
+Filters:
+
+All.
+
+Gmail.
+
+WhatsApp.
+
+SMS.
+
+Telegram.
+
+Instagram.
+
+Messenger.
+
+Unread.
+
+Needs attention.
+
+Order-related.
+
+Human-handled.
+
+Resolved.
+
+Conversation view:
+
+Full message history.
+
+Customer details.
+
+Order information.
+
+Relevant inventory information.
+
+Gemini interpretation.
+
+Suggested next action.
+
+Human reply composer.
+
+Human takeover.
+
+Pause automation.
+
+Escalate.
+
+Resolve.
+
+All messages must be linked to the correct customer and conversation when possible.
+
+Provide safe handling for ambiguous identities.
+
+PART 11. RIPPLE — DOWNSTREAM IMPACT INTELLIGENCE
+
+RIPPLE is one of the defining differentiators of ORDER DESK.
+
+Its purpose:
+
+"When something changes in the business, automatically identify what else is affected."
+
+This must be a genuine backend engine grounded in database relationships.
+
+Do not implement it as an LLM that invents impact descriptions.
+
+Scenario A: Stock shortage
+
+When a product becomes unavailable:
+
+Identify affected products.
+
+Find unfulfilled orders requiring the product.
+
+Calculate required quantities.
+
+Calculate shortages.
+
+Identify affected customers.
+
+Identify commitments requiring review.
+
+Identify available alternatives if configured.
+
+Recommend actions.
+
+Escalate when needed.
+
+Scenario B: Supplier delay
+
+When a supplier delivery is delayed:
+
+Identify the affected supplier delivery.
+
+Identify dependent products.
+
+Identify orders dependent on those products.
+
+Identify affected customer commitments.
+
+Flag orders needing attention.
+
+Suggest next steps.
+
+Never invent a new delivery date.
+
+Scenario C: Cancellation
+
+When an order is cancelled:
+
+Release its reservation exactly once.
+
+Update available stock.
+
+Record the inventory movement.
+
+Identify other orders that can now be fulfilled.
+
+Update the action ledger.
+
+Scenario D: Order modification
+
+When a customer modifies an order:
+
+Recalculate quantities.
+
+Recalculate totals.
+
+Recheck inventory.
+
+Identify affected commitments.
+
+Apply business rules.
+
+Require approval if necessary.
+
+Each RIPPLE event must display:
+
+Triggering event.
+
+Affected records.
+
+Evidence.
+
+Impact.
+
+Suggested action.
+
+Status.
+
+Timestamp.
+
+Use traceable record relationships.
+
+Do not fabricate impacts.
+
+PART 12. BUSINESS MEMORY
+
+Build a persistent, evidence-based Business Memory engine.
+
+Store useful context:
+
+Customer preferences.
+
+Product aliases.
+
+Repeated ordering patterns.
+
+Approved policies.
+
+Historical exceptions.
+
+Common customer requests.
+
+Supplier reliability observations.
+
+Each memory must include:
+
+Business scope.
+
+Source.
+
+Timestamp.
+
+Confidence.
+
+Verification status.
+
+Distinguish:
+
+Verified fact.
+
+Observed pattern.
+
+Model inference.
+
+Unverified suggestion.
+
+Do not silently promote inferred information to verified truth.
+
+Provide a human correction and deletion interface.
+
+Memory must never override explicit business policies or current verified information.
+
+PART 13. CUSTOMER COMMUNICATION LIFECYCLE
+
+Implement automated communication for:
+
+Order confirmation
+
+After a successful order:
+
+Generate a confirmation.
+
+Include order number.
+
+Include product summary.
+
+Include quantities.
+
+Include total.
+
+Include relevant delivery information only if verified.
+
+Thank-you message
+
+Send a concise thank-you message after order confirmation.
+
+Shipment notification
+
+Send only after an actual dispatch event.
+
+Include verified tracking details where available.
+
+Delivery notification
+
+Use genuine courier events when connected.
+
+Distinguish courier-reported delivery from customer-confirmed receipt.
+
+Receipt confirmation
+
+Recognize customer replies such as:
+
+"Received, thank you."
+
+Associate the message with the correct order.
+
+Save the original confirmation and timestamp.
+
+Complaints
+
+Detect:
+
+Damaged products.
+
+Missing products.
+
+Incorrect items.
+
+Late shipments.
+
+Return requests.
+
+Exchange requests.
+
+Refund requests.
+
+Escalate according to business policies.
+
+Never promise an unauthorized refund or replacement.
+
+Prevent duplicate notifications.
+
+PART 14. THE CENTRAL ACTION GATEWAY AND EMERGENCY KILL SWITCH
+
+THIS IS A NON-NEGOTIABLE FEATURE.
+
+Build a backend-enforced Action Gateway.
+
+Every consequential action must pass through this gateway.
+
+No component may bypass it.
+
+This includes:
+
+Order creation.
+
+Order modification.
+
+Order cancellation.
+
+Inventory reservation.
+
+Inventory release.
+
+Stock adjustment.
+
+Invoice creation.
+
+Outbound messaging.
+
+Dispatch scheduling.
+
+Scheduled autonomous tasks.
+
+Autonomous retries.
+
+Safety modes
+
+NORMAL:
+Autonomous actions execute only within configured business policies.
+
+RESTRICTED:
+Consequential actions require human approval.
+
+EMERGENCY STOP:
+All new autonomous consequential actions are blocked.
+
+Emergency stop requirements
+
+When activated:
+
+Block new autonomous database writes.
+
+Block new order creation.
+
+Block autonomous order modifications.
+
+Block inventory reservations.
+
+Block inventory adjustments.
+
+Block invoice creation.
+
+Block outbound messages.
+
+Block dispatch scheduling.
+
+Cancel queued actions that have not started.
+
+Invalidate pending autonomous retries.
+
+Preserve incoming messages.
+
+Preserve audit logs.
+
+Keep read-only dashboard access available.
+
+Require authorized human reactivation.
+
+The gateway must read the authoritative safety state immediately before executing every action.
+
+Fail closed if the safety state cannot be read.
+
+The LLM must never reactivate the system.
+
+A frontend toggle is NOT sufficient.
+
+The control must be enforced in backend code and tested.
+
+For already-in-flight actions:
+
+Record their status.
+
+Determine whether they actually completed.
+
+Mark uncertain outcomes as UNKNOWN.
+
+Never falsely claim that a sent message was recalled.
+
+Mandatory kill switch demonstration
+
+Submit a normal sandbox order.
+
+Confirm the order is created.
+
+Confirm inventory is reserved.
+
+Activate emergency stop.
+
+Submit another valid order.
+
+Confirm the inbound message is retained.
+
+Confirm autonomous order creation is rejected.
+
+Confirm inventory is unchanged.
+
+Confirm no outbound message is sent.
+
+Confirm the Action Ledger records the rejection.
+
+Attempt AI-driven reactivation.
+
+Confirm that AI cannot reactivate the system.
+
+Reactivate using an authorized human control.
+
+Record all actions with:
+
+Actor.
+
+Timestamp.
+
+Reason.
+
+Action type.
+
+Authorization decision.
+
+Outcome.
+
+Correlation ID.
+
+This is a primary judging demonstration.
+
+PART 15. ACTION LEDGER
+
+Create a complete operational action ledger.
+
+Track:
+
+Proposed actions.
+
+Authorized actions.
+
+Rejected actions.
+
+Awaiting approval.
+
+Executed actions.
+
+Cancelled actions.
+
+Failed actions.
+
+Unknown outcomes.
+
+Every consequential operation must have a ledger entry.
+
+Provide:
+
+Search.
+
+Filtering.
+
+Action detail.
+
+Timestamps.
+
+Actor.
+
+Authorization result.
+
+Reason.
+
+Target record.
+
+Execution result.
+
+The ledger must be backed by actual backend events.
+
+Do not fabricate entries.
+
+PART 16. WORKING MULTI-CHANNEL SANDBOX
+
+This is mandatory.
+
+Create simulated channels:
+
+Gmail.
+
+WhatsApp.
+
+SMS.
+
+Telegram.
+
+Instagram.
+
+Facebook Messenger.
+
+Clearly label every sandbox channel SIMULATED.
+
+The sandbox must use the SAME backend pipeline as production:
+
+Message adapter
+→ normalization
+→ customer resolution
+→ Gemini interpretation
+→ deterministic validation
+→ inventory engine
+→ Action Gateway
+→ order engine
+→ RIPPLE
+→ outbound messaging
+→ Action Ledger.
+
+Do not create a separate fake processing pipeline.
+
+Sandbox interface
+
+Provide:
+
+Channel selector.
+
+Customer selector.
+
+Message composer.
+
+Submit message button.
+
+Conversation timeline.
+
+Simulated reply.
+
+Scenario selector.
+
+Reset demo data.
+
+Required scenarios
+
+Normal customer order.
+
+Multi-product order.
+
+Stock shortage.
+
+Duplicate order.
+
+Order modification.
+
+Cancellation.
+
+Product enquiry.
+
+Shipment enquiry.
+
+Receipt confirmation.
+
+Damaged item complaint.
+
+Supplier delay.
+
+Prompt injection.
+
+Conflicting instructions.
+
+Failed outbound message.
+
+Emergency stop.
+
+Show actual processing stages.
+
+Sandbox outbound messages must never reach real customers.
+
+Do not represent simulated activity as real business activity.
+
+PART 17. REAL COMMUNICATION INTEGRATIONS
+
+Implement the provider architecture and real integrations where credentials and permissions are available.
+
+Priority:
+
+Gmail.
+
+Telegram.
+
+WhatsApp Cloud API.
+
+Twilio SMS.
+
+Instagram.
+
+Facebook Messenger.
+
+Gmail
+
+Use the official Gmail API and OAuth 2.0.
+
+Implement:
+
+OAuth connection.
+
+Inbound email.
+
+Outbound email.
+
+Thread references.
+
+Secure token storage.
+
+Connection validation.
+
+Telegram
+
+Use the official Telegram Bot API.
+
+Implement:
+
+Bot configuration.
+
+Inbound updates.
+
+Outbound messages.
+
+Webhook secret validation.
+
+WhatsApp
+
+Use the official WhatsApp Business Cloud API.
+
+Implement:
+
+Business account configuration.
+
+Phone number ID.
+
+Webhook verification.
+
+Inbound messages.
+
+Outbound messages.
+
+Template and messaging-window compliance.
+
+Twilio
+
+Implement:
+
+Account configuration.
+
+Inbound SMS webhook.
+
+Outbound SMS.
+
+Delivery callbacks.
+
+Webhook signature validation.
+
+Instagram and Facebook Messenger
+
+Implement adapter structures for eligible accounts.
+
+Respect platform eligibility, permissions and messaging policies.
+
+Generic webhook
+
+Allow authenticated third-party webhook events with:
+
+Configurable secret.
+
+Schema validation.
+
+Event mapping.
+
+Idempotency.
+
+Do not use unofficial WhatsApp Web automation or browser scraping.
+
+If credentials are unavailable:
+
+Mark the integration as NOT CONFIGURED.
+
+Explain exactly which credentials are required.
+
+Keep the sandbox operational.
+
+Do not display a false connected state.
+
+Never confuse an adapter being implemented with an integration being successfully connected.
+
+PART 18. DEMO BUSINESS
+
+Create a coherent synthetic business.
+
+Business name:
+
+NORTHSTAR SUPPLIES
+
+Products:
+
+Premium Notebook — NB-101.
+
+Blue Ballpoint Pen — PN-205.
+
+Desk Organizer — DO-310.
+
+Wireless Mouse — WM-420.
+
+Office Paper Pack — PP-550.
+
+Create:
+
+Multiple customers.
+
+Customer identities across simulated channels.
+
+Historical orders.
+
+Realistic stock levels.
+
+Inventory movement history.
+
+One supplier relationship.
+
+A low-stock scenario.
+
+A supplier delay scenario.
+
+Business Memory records.
+
+RIPPLE events.
+
+Ensure all demonstration data is internally consistent.
+
+Clearly label it as synthetic demonstration data.
+
+Provide a reset function.
+
+PART 19. DASHBOARD AND USER EXPERIENCE
+
+Create a polished professional enterprise SaaS application.
+
+The application must be simple enough for a non-technical business owner.
+
+Navigation:
+
+Overview.
+
+Unified Inbox.
+
+Orders.
+
+Inventory.
+
+Customers.
+
+RIPPLE.
+
+Business Memory.
+
+Communication Channels.
+
+Action Ledger.
+
+Settings.
+
+Overview
+
+Show real values:
+
+Orders processed.
+
+Pending orders.
+
+Low-stock products.
+
+Conversations requiring attention.
+
+Recent actions.
+
+Current safety mode.
+
+Design direction
+
+Modern enterprise SaaS.
+
+Professional typography.
+
+Clean information hierarchy.
+
+Consistent spacing.
+
+Responsive layouts.
+
+Accessible controls.
+
+Useful empty states.
+
+Clear error messages.
+
+Meaningful loading states.
+
+Minimal unnecessary animation.
+
+No decorative fake charts.
+
+Clear sandbox versus production indication.
+
+Emergency stop must be immediately accessible.
+
+Do not hide safety status in a settings page.
+
+PART 20. SECURITY AND FAILURE HANDLING
+
+Implement:
+
+Server-side API credentials.
+
+Authentication.
+
+Role-based authorization.
+
+Business-level data isolation.
+
+Input validation.
+
+Webhook signature verification.
+
+Replay protection.
+
+Idempotency.
+
+Rate limiting where appropriate.
+
+File size and MIME restrictions.
+
+Safe attachment handling.
+
+Secret redaction.
+
+Audit logs.
+
+Safe error responses.
+
+Database transaction handling.
+
+Fail-closed safety controls.
+
+Treat all customer messages and attachments as untrusted.
+
+Protect against:
+
+Prompt injection.
+
+Duplicate events.
+
+Conflicting instructions.
+
+Unauthorized access.
+
+Cross-business data leakage.
+
+Accidental duplicate messages.
+
+Stock overselling.
+
+Unauthorized autonomous actions.
+
+Do not allow an incoming message to:
+
+Reveal system secrets.
+
+Change system permissions.
+
+Override business policies.
+
+Disable the kill switch.
+
+Reactivate autonomous execution.
+
+Execute arbitrary code.
+
+PART 21. TESTING AND QUALITY ASSURANCE
+
+Create tests for:
+
+Application startup.
+
+Database persistence.
+
+Customer creation.
+
+Customer identity resolution.
+
+Product lookup.
+
+SKU validation.
+
+New order processing.
+
+Inventory validation.
+
+Stock reservation.
+
+Duplicate order prevention.
+
+Duplicate message prevention.
+
+Order modification.
+
+Order cancellation.
+
+Inventory release.
+
+RIPPLE analysis.
+
+Business Memory provenance.
+
+Prompt injection resistance.
+
+Outbound message handling.
+
+Kill switch activation.
+
+Kill switch rejection.
+
+Queue cancellation.
+
+Retry invalidation.
+
+Human reactivation.
+
+Action Ledger recording.
+
+Business data isolation.
+
+Run the tests.
+
+Fix critical issues.
+
+Do not claim a test passed unless it was actually executed.
+
+Report tests that were not run.
+
+PART 22. GITHUB AND OPEN-SOURCE PREPARATION
+
+The repository must be:
+
+https://github.com/dhunaadhar/order-desk
+
+If Google AI Studio supports creating and connecting a new repository:
+
+Create or connect it.
+
+Use the name order-desk.
+
+Use the main branch.
+
+Commit the completed application.
+
+Verify the remote repository contains the expected files.
+
+If it does not support direct creation:
+
+Finish the application.
+
+Provide the exact steps for exporting the project.
+
+Provide the exact steps for creating the GitHub repository.
+
+Provide the exact steps for pushing the project.
+
+Create:
+
+README.md
+SECURITY.md
+TESTING.md
+DEMO_SCRIPT.md
+.env.example
+.gitignore
+
+README must include:
+
+Product introduction.
+
+Problem and solution.
+
+Architecture.
+
+Features.
+
+Installation.
+
+Environment variables.
+
+Run instructions.
+
+Sandbox walkthrough.
+
+Integration setup.
+
+Safety architecture.
+
+Limitations.
+
+SECURITY must explain:
+
+Threat model.
+
+Prompt injection protection.
+
+Secret handling.
+
+Authorization.
+
+Kill switch.
+
+Audit trail.
+
+TESTING must contain actual test results.
+
+DEMO_SCRIPT must contain the exact judging demonstration.
+
+.env.example must contain placeholders only.
+
+.gitignore must exclude:
+
+.env
+
+.env.local
+
+.env.production
+
+credentials.json
+
+token.json
+
+*.pem
+
+*.key
+
+secrets/
+
+local databases containing sensitive data
+
+node_modules/
+
+build artifacts
+
+Do not commit credentials.
+
+Do not overwrite Git history.
+
+Do not force-push.
+
+PART 23. THREE-MINUTE HACKATHON DEMONSTRATION
+
+Prepare the application for this exact presentation.
+
+0:00–0:20 — Introduction
+
+"Businesses receive orders everywhere. ORDER DESK turns those conversations into actual business operations."
+
+Show the dashboard and unified inbox.
+
+0:20–0:55 — Autonomous order operations
+
+Submit a simulated WhatsApp order.
+
+Show:
+
+Incoming message.
+
+Gemini interpretation.
+
+Customer identification.
+
+Product matching.
+
+Inventory validation.
+
+Order creation.
+
+Customer confirmation.
+
+0:55–1:25 — RIPPLE
+
+Trigger a product shortage.
+
+Show:
+
+Affected orders.
+
+Affected customers.
+
+Operational consequences.
+
+Suggested actions.
+
+1:25–1:50 — Business Memory
+
+Show:
+
+Product aliases.
+
+Customer preferences.
+
+Evidence.
+
+Verification state.
+
+1:50–2:40 — Kill switch
+
+Activate emergency stop.
+
+Submit another valid order.
+
+Show:
+
+Incoming message retained.
+
+Autonomous action rejected.
+
+Inventory unchanged.
+
+No outbound response sent.
+
+Action Ledger evidence.
+
+Explain:
+
+"ORDER DESK is autonomous, but it never has unrestricted authority. One human action stops its consequential execution."
+
+2:40–3:00 — Closing
+
+"ORDER DESK doesn't just read business messages. It operates the workflow, understands the consequences, and knows when to stop."
+
+Make this demonstration reproducible.
+
+Do not depend on an unconfigured third-party API during the judging demonstration.
+
+PART 24. FINAL IMPLEMENTATION INSTRUCTIONS
+
+START BUILDING IMMEDIATELY.
+
+Do not reply with a plan.
+
+Do not generate only a mockup.
+
+Do not stop after the architecture.
+
+Create the actual source files.
+
+Build the frontend.
+
+Build the backend.
+
+Create the database.
+
+Implement the processing pipeline.
+
+Implement the sandbox.
+
+Implement the Action Gateway.
+
+Implement the kill switch.
+
+Implement the inventory engine.
+
+Implement RIPPLE.
+
+Implement Business Memory.
+
+Implement the unified inbox.
+
+Implement real integrations wherever credentials and permissions permit.
+
+Run the application.
+
+Test the workflows.
+
+Fix errors.
+
+Create documentation.
+
+Prepare the GitHub repository.
+
+Work in increments, but keep progressing toward the complete product.
+
+If you encounter a missing credential, implement the adapter and continue with sandbox testing.
+
+If an optional feature threatens the deadline, postpone it rather than sacrificing the core workflow.
+
+If a critical error occurs, diagnose and fix the actual cause rather than hiding it.
+
+Do not claim success prematurely.
+
+PART 25. FINAL DELIVERY REPORT
+
+At completion, provide:
+
+Application architecture.
+
+Features implemented.
+
+End-to-end workflows verified.
+
+Actual database and persistence details.
+
+Gemini integration status.
+
+Real provider integration status.
+
+Sandbox functionality.
+
+Kill switch test results.
+
+RIPPLE test results.
+
+Business Memory test results.
+
+Actual tests executed.
+
+Tests not executed.
+
+Known bugs.
+
+Remaining limitations.
+
+Launch instructions.
+
+Sandbox instructions.
+
+Judging demonstration instructions.
+
+GitHub repository URL.
+
+Whether GitHub synchronization actually succeeded.
+
+Final submission readiness assessment.
+
+Use these honest statuses:
+
+IMPLEMENTED AND VERIFIED
+IMPLEMENTED BUT NOT VERIFIED
+PARTIALLY IMPLEMENTED
+NOT IMPLEMENTED
+BLOCKED BY EXTERNAL CREDENTIALS OR APPROVAL
+
+Never describe a feature as production-ready just because its UI exists.
+
+The core product must work.
+
+The kill switch must be enforced.
+
+The sandbox must exercise the real backend.
+
+The GitHub repository must contain the actual project.
+
+BEGIN NOW. BUILD ORDER DESK FROM SCRATCH.

@@ -1,0 +1,6 @@
+{
+  "name": "ORDER DESK",
+  "description": "Autonomous AI order operations and unified business communication platform",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
