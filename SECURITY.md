@@ -53,7 +53,7 @@ ORDER DESK processes untrusted external customer and supplier messages and conve
 
 ## 6. Webhook Security, Idempotency & Audit Trail
 
-- **Cryptographic Verification**: Provider webhooks verify HMAC-SHA256 (`WhatsApp`, `Instagram`, `Messenger`, `GenericWebhook`), HMAC-SHA1 (`Twilio`), or secret token headers (`Telegram`) using constant-time comparisons over raw request bodies.
+- **Cryptographic Verification**: Provider webhooks verify HMAC-SHA256 (`GenericWebhook`), HMAC-SHA1 (`Twilio`), or secret push token headers (`Gmail`) using constant-time comparisons over raw request bodies.
 - **Deduplication & Idempotency**: Unique constraints on `(business_id, provider, external_message_id)` prevent webhook replay; unique `(business_id, idempotency_key)` on `outbound_messages` prevents duplicate notifications; order fingerprinting prevents duplicate orders within the configured window.
 - **Safe Attachments**: Unsupported MIME types or oversized attachments are preserved as metadata with policy warnings rather than executed or silently discarded.
 - **Immutable Action Ledger**: Every authorized, held, rejected, failed, cancelled, and uncertain (`UNKNOWN`) action is persisted in SQLite with actor, timestamp, correlation ID, target reference, authorization decision, and reason.

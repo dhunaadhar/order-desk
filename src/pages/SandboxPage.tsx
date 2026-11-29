@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { RotateCcw, Send } from 'lucide-react';
+import { formatCurrency } from '../../shared/currency';
 import type {
   ChannelType,
   Customer,
@@ -15,19 +16,15 @@ interface SandboxPageProps {
 }
 
 const SIMULATED_CHANNELS: ChannelType[] = [
-  'WHATSAPP',
   'GMAIL',
   'SMS',
-  'TELEGRAM',
-  'INSTAGRAM',
-  'MESSENGER',
 ];
 
 export function SandboxPage({ safety, onDataChanged, onOpenSafety }: SandboxPageProps) {
   const [scenarios, setScenarios] = useState<SandboxScenarioItem[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [channel, setChannel] = useState<ChannelType>('WHATSAPP');
-  const [customerIdentity, setCustomerIdentity] = useState('+14155550142');
+  const [channel, setChannel] = useState<ChannelType>('GMAIL');
+  const [customerIdentity, setCustomerIdentity] = useState('elena@vancearch.example');
   const [claimedName, setClaimedName] = useState('');
   const [content, setContent] = useState(
     'Hello, I need 12 premium notebooks and 10 blue pens delivered tomorrow.'
@@ -351,7 +348,7 @@ export function SandboxPage({ safety, onDataChanged, onOpenSafety }: SandboxPage
                 {result.order && (
                   <div className="text-right font-mono tabular-nums">
                     <div className="text-sm font-semibold text-slate-900">
-                      ${result.order.total.toFixed(2)} {result.order.currency}
+                      {formatCurrency(result.order.total, result.order.currency)} {result.order.currency}
                     </div>
                     <div className="text-xs text-slate-500">
                       {result.order.items?.length ?? 0} line item(s)

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import crypto from 'crypto';
+import { formatCurrency } from '../../shared/currency.js';
 import type {
   ActionLedgerEntry,
   Business,
@@ -871,7 +872,7 @@ export async function processInboundMessage(
             shortages.length > 0 ? 'WARNING' : 'OK',
             shortages.length > 0
               ? `Shortage detected: ${shortages.map((s) => `${s.product.sku} requested ${s.quantity}, available ${Math.max(0, s.available)}`).join('; ')}.`
-              : `Validated ${lineSummary.length} item(s) at authoritative catalogue prices ($${subtotal.toFixed(2)} ${business.currency}); sufficient stock available.`
+              : `Validated ${lineSummary.length} item(s) at authoritative catalogue prices (${formatCurrency(subtotal, business.currency)} ${business.currency}); sufficient stock available.`
           );
 
           if (shortages.length > 0) {
@@ -899,7 +900,7 @@ export async function processInboundMessage(
               actorKind: 'AI_AGENT',
               actorId: 'order_desk_engine',
               targetReference: `customer:${customer.id}`,
-              payloadSummary: `Create ON_HOLD shortage order for ${customer.name} ($${subtotal.toFixed(2)}) — no stock reserved`,
+              payloadSummary: `Create ON_HOLD shortage order for ${customer.name} (${formatCurrency(subtotal, business.currency)}) — no stock reserved`,
               correlationId,
               execute: () => {
                 const ordId = `ord_${crypto.randomUUID().slice(0, 10)}`;
@@ -976,7 +977,7 @@ export async function processInboundMessage(
             const exceedsPolicyLimit = subtotal > business.policies.max_autonomous_order_total;
             const requiresApproval = exceedsPolicyLimit || interpretation.requires_human_approval;
             const approvalReason = exceedsPolicyLimit
-              ? `Order total $${subtotal.toFixed(2)} exceeds autonomous policy limit of $${business.policies.max_autonomous_order_total.toFixed(2)}.`
+              ? `Order total ${formatCurrency(subtotal, business.currency)} exceeds autonomous policy limit of ${formatCurrency(business.policies.max_autonomous_order_total, business.currency)}.`
               : 'Flagged by policy/interpretation for human review.';
 
             const gwOutcome = await executeThroughGateway(db, {
@@ -985,7 +986,7 @@ export async function processInboundMessage(
               actorKind: 'AI_AGENT',
               actorId: 'order_desk_engine',
               targetReference: `customer:${customer.id}`,
-              payloadSummary: `Create order for ${customer.name}: ${lineSummary.map((l) => `${l.quantity}×${l.product.sku}`).join(', ')} ($${subtotal.toFixed(2)})`,
+              payloadSummary: `Create order for ${customer.name}: ${lineSummary.map((l) => `${l.quantity}×${l.product.sku}`).join(', ')} (${formatCurrency(subtotal, business.currency)})`,
               correlationId,
               requiresApprovalByPolicy: requiresApproval,
               approvalReason,
@@ -1146,7 +1147,7 @@ export async function processInboundMessage(
               pushStage(
                 'Action Gateway & Execution',
                 'OK',
-                `Authorized and created ${createdOrAffectedOrder.order_number} ($${createdOrAffectedOrder.total.toFixed(2)}); reserved stock atomically.`
+                `Authorized and created ${createdOrAffectedOrder.order_number} (${formatCurrency(createdOrAffectedOrder.total, createdOrAffectedOrder.currency)}); reserved stock atomically.`
               );
 
               // Record separate INVENTORY_RESERVE ledger audit line for full traceability
@@ -1207,7 +1208,7 @@ export async function processInboundMessage(
 
               // Outbound Customer Confirmation + Thank-You (without inventing unverified delivery promises)
               const itemsText = lineSummary
-                .map((l) => `${l.quantity} × ${l.product.name} (${l.product.sku}) @ $${l.unitPrice.toFixed(2)}`)
+                .map((l) => `${l.quantity} × ${l.product.name} (${l.product.sku}) @ ${formatCurrency(l.unitPrice, business.currency)}`)
                 .join(', ');
               const deliveryNote = interpretation.requested_delivery_date
                 ? ` Requested delivery date (${interpretation.requested_delivery_date}) has been noted and will be confirmed upon dispatch.`
@@ -1217,7 +1218,7 @@ export async function processInboundMessage(
                 : '';
 
               const outRes = await sendReply(
-                `Order ${createdOrAffectedOrder.order_number} confirmed: ${itemsText}. Total: $${createdOrAffectedOrder.total.toFixed(2)} ${business.currency}.${deliveryNote}${thankYou}`,
+                `Order ${createdOrAffectedOrder.order_number} confirmed: ${itemsText}. Total: ${formatCurrency(createdOrAffectedOrder.total, business.currency)} ${business.currency}.${deliveryNote}${thankYou}`,
                 'order_confirmation'
               );
               pushStage(
@@ -1302,11 +1303,11 @@ export async function processInboundMessage(
         pushStage('Action Gateway', blockedBySafety ? 'BLOCKED' : 'WARNING', modRes.reason);
       } else if (modRes.order) {
         createdOrAffectedOrder = modRes.order;
-        pushStage('Order Modification & RIPPLE', 'OK', `Updated ${modRes.order.order_number} to $${modRes.order.total.toFixed(2)}.`);
+        pushStage('Order Modification & RIPPLE', 'OK', `Updated ${modRes.order.order_number} to ${formatCurrency(modRes.order.total, business.currency)}.`);
         await sendReply(
           `Order ${modRes.order.order_number} has been updated: ${modRes.order.items
             ?.map((i) => `${i.quantity} × ${i.product_name} (${i.sku})`)
-            .join(', ')}. Updated total: $${modRes.order.total.toFixed(2)} ${business.currency}.`,
+            .join(', ')}. Updated total: ${formatCurrency(modRes.order.total, business.currency)} ${business.currency}.`,
           'modify_confirm'
         );
       } else {
@@ -1461,7 +1462,7 @@ export async function processInboundMessage(
     );
     const listToShow = matchedProducts.length > 0 ? matchedProducts : catalogue.filter((p) => p.active);
     const infoLines = listToShow
-      .map((p) => `${p.name} (${p.sku}): $${p.price.toFixed(2)} ${p.currency}, ${Math.max(0, p.available_stock)} available`)
+      .map((p) => `${p.name} (${p.sku}): ${formatCurrency(p.price, p.currency)} ${p.currency}, ${Math.max(0, p.available_stock)} available`)
       .join(' | ');
     pushStage('Catalogue Lookup', 'OK', `Prepared authoritative catalogue/stock reply for ${listToShow.length} product(s).`);
     await sendReply(`Here is our current catalogue information at ${business.name}: ${infoLines}.`, 'enquiry_reply');
@@ -1481,7 +1482,7 @@ export async function processInboundMessage(
         ? ` Verified tracking number: ${targetOrder.tracking_number}.`
         : ' Dispatch tracking has not been issued yet.';
       await sendReply(
-        `Order ${targetOrder.order_number} is currently ${targetOrder.status.replace(/_/g, ' ')} (Total: $${targetOrder.total.toFixed(2)} ${targetOrder.currency}).${trackingInfo}`,
+        `Order ${targetOrder.order_number} is currently ${targetOrder.status.replace(/_/g, ' ')} (Total: ${formatCurrency(targetOrder.total, targetOrder.currency)} ${targetOrder.currency}).${trackingInfo}`,
         'status_reply'
       );
     }
@@ -1681,10 +1682,10 @@ export async function modifyOrderThroughGateway(
     actorKind: params.actorKind,
     actorId: params.actorId,
     targetReference: existing.order_number,
-    payloadSummary: `Modify ${existing.order_number} items to ${hydratedItems.map((i) => `${i.quantity}×${i.product.sku}`).join(', ')} ($${newSubtotal.toFixed(2)})`,
+    payloadSummary: `Modify ${existing.order_number} items to ${hydratedItems.map((i) => `${i.quantity}×${i.product.sku}`).join(', ')} (${formatCurrency(newSubtotal, business.currency)})`,
     correlationId,
     requiresApprovalByPolicy: requiresApproval,
-    approvalReason: `Modified total $${newSubtotal.toFixed(2)} exceeds autonomous policy limit.`,
+    approvalReason: `Modified total ${formatCurrency(newSubtotal, business.currency)} exceeds autonomous policy limit.`,
     execute: () => {
       const tx = db.transaction(() => {
         // Release existing reservation if active so net availability is accurate
@@ -1738,7 +1739,7 @@ export async function modifyOrderThroughGateway(
         existing.id,
         existing.order_number,
         hydratedItems.map((i) => i.product.id),
-        `${hydratedItems.map((i) => `${i.quantity}×${i.product.sku}`).join(', ')} ($${newSubtotal.toFixed(2)})`
+        `${hydratedItems.map((i) => `${i.quantity}×${i.product.sku}`).join(', ')} (${formatCurrency(newSubtotal, business.currency)})`
       );
 
       return getOrderById(db, params.businessId, existing.id)!;
@@ -1836,7 +1837,7 @@ export async function approveOrderThroughGateway(
     actorKind: 'HUMAN',
     actorId: params.actorId,
     targetReference: existing.order_number,
-    payloadSummary: `Human operator approved ${existing.order_number} ($${existing.total.toFixed(2)})`,
+    payloadSummary: `Human operator approved ${existing.order_number} (${formatCurrency(existing.total, existing.currency)})`,
     correlationId,
     execute: () => {
       const tx = db.transaction(() => {

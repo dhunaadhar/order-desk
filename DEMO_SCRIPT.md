@@ -19,19 +19,19 @@ This script is 100% reproducible using **NORTHSTAR SUPPLIES** synthetic demonstr
 
 **Actions:**
 1. Start on **Overview** — highlight real SQLite metrics (Orders Processed, Pending Orders, Low-Stock Products, Inbox Attention, Safety Mode `NORMAL`).
-2. Click **Unified Inbox** — show multi-channel threads across WhatsApp, Gmail, Instagram, Facebook Messenger, and SMS with linked orders, customer context, Gemini interpretations, and Human Takeover controls.
+2. Click **Unified Inbox** — show multi-channel threads across Gmail and Twilio SMS with linked orders, customer context, Gemini interpretations, and Human Takeover controls.
 
 ---
 
 ## 0:20 – 0:55 — Autonomous Order Operations
 
 **Narration:**
-> *"Watch what happens when a customer sends a WhatsApp order. Gemini interprets the intent, deterministic backend systems validate catalogue pricing and stock, the Action Gateway authorizes execution, and inventory is reserved atomically."*
+> *"Watch what happens when a customer sends an email order via Gmail. Gemini interprets the intent, deterministic backend systems validate catalogue pricing and stock, the Action Gateway authorizes execution, and inventory is reserved atomically."*
 
 **Actions:**
 1. Click **Run Sandbox** (top right).
-2. Select scenario **Normal Customer Order** (`WhatsApp · Elena Vance`: *"Hello, I need 12 premium notebooks and 10 blue pens delivered tomorrow."*).
-3. Click **Submit Simulated WHATSAPP Message**.
+2. Select scenario **Normal Customer Order** (`Gmail · Elena Vance`: *"Hello, I need 12 premium notebooks and 10 blue pens delivered tomorrow."*).
+3. Click **Submit Simulated GMAIL Message**.
 4. Point out the live **Backend Pipeline Execution Trace**:
    - Message Normalization → Deduplication → Customer Identity Resolution (`Elena Vance`) → Gemini Structured JSON Interpretation → Catalogue & Inventory Validation → Action Gateway (`AUTHORIZED_NORMAL_POLICY`) → Order Created (`ORD-1006`) → Atomic Stock Reservation → Simulated Customer Confirmation & Thank-You Reply.
 5. Briefly show the updated stock in **Inventory** (`NB-101` and `PN-205` reserved stock increased atomically).
@@ -75,7 +75,7 @@ This script is 100% reproducible using **NORTHSTAR SUPPLIES** synthetic demonstr
 1. Click **Emergency Stop** in the bottom-left sidebar footer.
 2. Click **Activate Emergency Stop**. Observe the red `EMERGENCY STOP ACTIVE` state immediately reflected across the interface.
 3. Click **Test AI Reactivation Block** inside the safety dialog — show HTTP `403` (`DENIED_NON_HUMAN_ACTOR`) proving AI cannot reactivate the system. Close dialog.
-4. Go to **Sandbox**, select **Emergency Stop Verification Order** (`WhatsApp · Elena Vance`: *"Please send 5 Office Paper Packs (PP-550) as soon as possible."*), and click **Submit Simulated WHATSAPP Message**.
+4. Go to **Sandbox**, select **Emergency Stop Verification Order** (`Gmail · Elena Vance`: *"Please send 5 Office Paper Packs (PP-550) as soon as possible."*), and click **Submit Simulated GMAIL Message**.
 5. Point out all 5 verified guarantees on screen:
    - Inbound customer message **is retained** in the database (`BLOCKED`).
    - Autonomous order creation **is rejected** by the backend Action Gateway.

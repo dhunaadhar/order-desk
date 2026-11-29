@@ -2,6 +2,25 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api, type IntegrationItem } from '../services/api';
 
+const FUTURE_SCOPE_CHANNELS = [
+  {
+    name: 'WhatsApp Business Cloud API',
+    detail: 'Official Meta Cloud API integration with 24-hour customer care messaging windows, template approvals, and delivery callbacks.',
+  },
+  {
+    name: 'Instagram Messaging API',
+    detail: 'Instagram Professional Account Direct Message order intake and replies via Meta Graph API.',
+  },
+  {
+    name: 'Facebook Messenger Platform',
+    detail: 'Page messaging webhooks and thread synchronization via Meta Messenger Platform.',
+  },
+  {
+    name: 'Telegram Bot API',
+    detail: 'Bot-driven order operations and notifications via authenticated Telegram webhooks.',
+  },
+];
+
 export function ChannelsPage() {
   const [integrations, setIntegrations] = useState<IntegrationItem[]>([]);
   const [verifying, setVerifying] = useState<string | null>(null);
@@ -39,11 +58,11 @@ export function ChannelsPage() {
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-lg p-5">
         <h2 className="font-display text-sm font-semibold text-slate-900">
-          Unified Communication Provider Adapters
+          Active Communication Channels (Mail &amp; Twilio SMS)
         </h2>
         <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-          All providers normalize into the same backend communication schema and Action Gateway pipeline. Providers without live server environment credentials are honestly marked{' '}
-          <span className="font-mono font-semibold text-slate-800">NOT CONFIGURED</span> alongside exact required credentials. The Multi-Channel Sandbox remains operational for end-to-end testing without external keys.
+          Active production communication runs through Gmail (OAuth 2.0) and Twilio Programmable SMS, normalized into the same backend Action Gateway pipeline. Providers without live server environment credentials are honestly marked{' '}
+          <span className="font-mono font-semibold text-slate-800">NOT CONFIGURED</span> alongside exact required credentials. The Sandbox remains operational for end-to-end testing without external keys.
         </p>
       </div>
 
@@ -123,6 +142,31 @@ export function ChannelsPage() {
           );
         })}
       </div>
+
+      {/* Future Scope Roadmap */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200">
+          <h3 className="font-display text-sm font-semibold text-slate-900">
+            Future Scope — Planned Channel Integrations
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Not active in the current build. Planned for upcoming releases on the same normalized communication contract.
+          </p>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {FUTURE_SCOPE_CHANNELS.map((ch) => (
+            <div key={ch.name} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-medium text-slate-900">{ch.name}</div>
+                <p className="text-xs text-slate-500 mt-0.5">{ch.detail}</p>
+              </div>
+              <span className="font-mono text-xs font-medium text-slate-400 shrink-0">
+                FUTURE SCOPE
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

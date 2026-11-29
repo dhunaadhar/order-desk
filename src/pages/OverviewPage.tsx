@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight, ShieldAlert } from 'lucide-react';
+import { formatCurrency } from '../../shared/currency';
 import type { OverviewResponse } from '../services/api';
 
 interface OverviewPageProps {
@@ -248,7 +249,7 @@ export function OverviewPage({ data, loading, onNavigate, onOpenSafety }: Overvi
                       </span>
                     </td>
                     <td className="py-2.5 px-5 font-mono tabular-nums text-xs text-slate-900 text-right whitespace-nowrap">
-                      ${ord.total.toFixed(2)}
+                      {formatCurrency(ord.total, ord.currency)}
                     </td>
                   </tr>
                 ))}

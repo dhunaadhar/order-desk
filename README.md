@@ -8,7 +8,7 @@
 
 ## Problem & Solution
 
-Small and medium-sized businesses receive orders, modifications, cancellations, shipment inquiries, complaints, and supplier updates across fragmented messaging channels (WhatsApp, Gmail, SMS, Telegram, Instagram, Facebook Messenger). Manually reading messages, checking inventory, verifying prices, creating orders, updating stock, and replying is slow and error-prone.
+Small and medium-sized businesses receive orders, modifications, cancellations, shipment inquiries, complaints, and supplier updates across fragmented communication channels (Gmail and SMS via Twilio). Manually reading messages, checking inventory, verifying prices, creating orders, updating stock, and replying is slow and error-prone.
 
 **ORDER DESK** operates the end-to-end workflow with deterministic governance:
 
@@ -29,7 +29,7 @@ Modular full-stack TypeScript monolith designed for reliability, auditability, a
 - **Backend (`/server`)**: Node.js + Express (`server.ts`) hosting REST API routes (`/api/*`), signature-verified webhooks (`/api/webhooks/:provider`), and Vite middleware in development.
 - **Database (`/server/database`)**: Persistent SQLite via `better-sqlite3` (WAL mode, foreign keys enforced, atomic `db.transaction` blocks) modeling all 18 core entities (`businesses`, `users`, `customers`, `customer_identities`, `products`, `orders`, `order_items`, `inventory_movements`, `conversations`, `messages`, `suppliers`, `supplier_deliveries`, `business_memories`, `ripple_events`, `action_ledger`, `system_safety_state`, `outbound_messages`, `integration_connections`) plus `queued_actions` and `auth_sessions`.
 - **AI Layer (`/server/ai/geminiInterpreter.ts`)**: Official `@google/genai` SDK calling `gemini-4-hydrogen` with structured JSON `responseSchema`, backend Zod validation, and deterministic prompt-injection guardrails.
-- **Communication Engine (`/server/communication/adapters.ts`)**: 8 provider adapters (`SandboxAdapter`, `GmailAdapter`, `TelegramAdapter`, `WhatsAppCloudAdapter`, `TwilioSMSAdapter`, `InstagramMessagingAdapter`, `FacebookMessengerAdapter`, `GenericWebhookAdapter`) sharing one `NormalizedMessage` model and capability discovery contract.
+- **Communication Engine (`/server/communication/adapters.ts`)**: 4 provider adapters (`SandboxAdapter`, `GmailAdapter`, `TwilioSMSAdapter`, `GenericWebhookAdapter`) sharing one `NormalizedMessage` model and capability discovery contract.
 
 ---
 
@@ -67,7 +67,7 @@ npm run build
 
 ## Multi-Channel Sandbox Walkthrough
 
-Navigate to **Sandbox** in the sidebar. Every simulated channel (`WHATSAPP`, `GMAIL`, `SMS`, `TELEGRAM`, `INSTAGRAM`, `MESSENGER`) is clearly marked `SIMULATED` and executes the **exact same backend pipeline** as production webhooks without ever contacting real customers.
+Navigate to **Sandbox** in the sidebar. Every simulated channel (`GMAIL`, `SMS`) is clearly marked `SIMULATED` and executes the **exact same backend pipeline** as production webhooks without ever contacting real customers.
 
 Included 15 verification scenarios:
 1. Normal Customer Order
@@ -104,16 +104,23 @@ Every consequential action passes through `/server/gateway/actionGateway.ts`:
 
 Providers without configured environment variables are honestly displayed as `NOT CONFIGURED` in **Communication Channels**:
 - **Gmail (OAuth 2.0)**: `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_USER_EMAIL`
-- **Telegram Bot API**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`
-- **WhatsApp Business Cloud API**: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`
-- **Twilio SMS**: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`
-- **Instagram / Facebook Messenger**: `META_PAGE_ACCESS_TOKEN`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `INSTAGRAM_ACCOUNT_ID`, `FACEBOOK_PAGE_ID`
+- **Twilio Programmable SMS**: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`
 - **Generic Authenticated Webhook**: `GENERIC_WEBHOOK_SECRET` (HMAC-SHA256 in `X-OrderDesk-Signature`)
+
+---
+
+## Future Scope
+
+The following additional messaging channels are planned for future releases and are not active in the current build:
+- **WhatsApp Business Cloud API**
+- **Instagram Messaging API**
+- **Facebook Messenger Platform**
+- **Telegram Bot API**
 
 ---
 
 ## Current Limitations
 
-- External third-party channels (Gmail, Telegram, WhatsApp Cloud, Twilio, Instagram, Messenger) require valid live credentials and webhook public URLs to operate outside the sandbox; without credentials they remain `NOT CONFIGURED`.
+- External third-party channels (Gmail, Twilio SMS) require valid live credentials and webhook public URLs to operate outside the sandbox; without credentials they remain `NOT CONFIGURED`.
 - Single-node SQLite (`better-sqlite3`) is ideal for modular monolith demonstrations and SMB deployments; multi-region horizontal scaling would swap the repository layer to PostgreSQL.
 - Automated tests exercise the full backend pipeline using deterministic test interpreters so CI runs reliably offline without consuming Gemini quota; live Gemini interpretation is verified when `GEMINI_API_KEY` is configured at runtime.

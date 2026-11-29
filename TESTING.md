@@ -15,10 +15,10 @@ Executed via Vitest (`v5.1.2`) on `tests/orderDesk.test.ts`:
 |---|---|---|---|
 | 1 | Application Startup | PASSED | Express app boots and `GET /api/health` responds HTTP 200 with `{ ok: true, service: "ORDER DESK" }`. |
 | 2 | Database Persistence | PASSED | SQLite file written by one `createDatabase` handle persists newly created customer records after closing and reopening the database. |
-| 3 | Customer Creation | PASSED | Creates customer and verified Telegram identity atomically in SQLite. |
+| 3 | Customer Creation | PASSED | Creates customer and verified Gmail identity atomically in SQLite. |
 | 4 | Customer Identity Resolution | PASSED | Exact channel identity resolves deterministically; ambiguous name (`Alex Rivera`, matching 2 distinct accounts) returns `AMBIGUOUS` and refuses to auto-merge. |
-| 5 | Product Lookup & SKU Validation | PASSED | Case-insensitive SKU lookup returns authoritative price, `available_stock = physical_stock - reserved_stock`, and low-stock alert (`DO-310`: 6 available <= 10 reorder). |
-| 6 & 7 | New Order Processing & Atomic Stock Reservation | PASSED | End-to-end `SandboxAdapter` → `processInboundMessage` validates catalogue prices (`$156.25`), creates `CONFIRMED` order, atomically increments `reserved_stock`, and produces a `SIMULATED` outbound confirmation. |
+| 5 | Product Lookup & SKU Validation | PASSED | Case-insensitive SKU lookup returns authoritative INR price, `available_stock = physical_stock - reserved_stock`, and low-stock alert (`DO-310`: 6 available <= 10 reorder). |
+| 6 & 7 | New Order Processing & Atomic Stock Reservation | PASSED | End-to-end `SandboxAdapter` → `processInboundMessage` validates catalogue prices (`₹4,875.00 INR`), creates `CONFIRMED` order, atomically increments `reserved_stock`, and produces a `SIMULATED` outbound confirmation. |
 | 8 & 9 | Duplicate Message & Duplicate Order Prevention | PASSED | Identical `external_message_id` is deduplicated immediately; identical order payload within the 15-minute window is caught by fingerprint check without creating a duplicate order. |
 | 10 | Oversell Prevention & Order Modification | PASSED | Shortage order (`20 × DO-310` vs `6` available) is placed `ON_HOLD` with zero overselling and triggers RIPPLE `STOCK_SHORTAGE`; modifying `ORD-1001` recalculates authoritative total and triggers RIPPLE `ORDER_MODIFICATION`. |
 | 11 | Order Cancellation & Idempotent Stock Release | PASSED | Cancelling `ORD-1002` releases `8 × DO-310` once and triggers RIPPLE `CANCELLATION_RELEASE`; invoking release a second time on the same order is a safe no-op (`alreadyReleased: true`). |
@@ -36,8 +36,5 @@ Executed via Vitest (`v5.1.2`) on `tests/orderDesk.test.ts`:
 The following external integration tests were **not** executed because live third-party provider credentials and webhook endpoints are not configured in this sandbox environment:
 
 1. **Live Gmail OAuth 2.0 send/receive** (`GMAIL_*` credentials not provisioned).
-2. **Live Telegram Bot API webhook & `sendMessage`** (`TELEGRAM_BOT_TOKEN` not provisioned).
-3. **Live WhatsApp Business Cloud API webhook & Graph API send** (`WHATSAPP_*` credentials not provisioned).
-4. **Live Twilio Programmable SMS send & delivery callback** (`TWILIO_*` credentials not provisioned).
-5. **Live Instagram Messaging & Facebook Messenger Graph API calls** (`META_*` credentials not provisioned).
-6. **Automated Vitest calls against the live Gemini API**: Unit tests inject a deterministic `MessageInterpreter` so `npm test` runs reliably offline without external network quota; live Gemini interpretation (`gemini-4-hydrogen`) is exercised directly at runtime through the Sandbox and live webhooks whenever `GEMINI_API_KEY` is configured on the server.
+2. **Live Twilio Programmable SMS send & delivery callback** (`TWILIO_*` credentials not provisioned).
+3. **Automated Vitest calls against the live Gemini API**: Unit tests inject a deterministic `MessageInterpreter` so `npm test` runs reliably offline without external network quota; live Gemini interpretation (`gemini-4-hydrogen`) is exercised directly at runtime through the Sandbox and live webhooks whenever `GEMINI_API_KEY` is configured on the server.

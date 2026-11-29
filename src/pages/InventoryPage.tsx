@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
+import { formatCurrency } from '../../shared/currency';
 import type { InventoryMovement, Supplier, SupplierDelivery } from '../../shared/types';
 import { api, type EnrichedProduct } from '../services/api';
 
@@ -142,7 +143,7 @@ export function InventoryPage({ onDataChanged }: InventoryPageProps) {
         <form onSubmit={handleCreateProduct} className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 md:grid-cols-6 gap-3">
           <input required value={newSku} onChange={(e) => setNewSku(e.target.value)} placeholder="SKU (e.g. ST-610)" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
           <input required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Product Name" className="md:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-lg" />
-          <input required type="number" step="0.01" min="0" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder="Price USD" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
+          <input required type="number" step="0.01" min="0" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder="Price (INR)" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
           <input required type="number" min="0" value={newStock} onChange={(e) => setNewStock(e.target.value)} placeholder="Physical Stock" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
           <input required type="number" min="0" value={newReorder} onChange={(e) => setNewReorder(e.target.value)} placeholder="Reorder Level" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
           <input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Description" className="md:col-span-5 px-3 py-2 text-xs border border-slate-300 rounded-lg" />
@@ -195,8 +196,8 @@ export function InventoryPage({ onDataChanged }: InventoryPageProps) {
                         <div className="text-sm font-medium text-slate-900">{prod.name}</div>
                         <div className="text-xs text-slate-500 truncate max-w-xs">{prod.description}</div>
                       </td>
-                      <td className="py-3 px-3 font-mono tabular-nums text-xs text-right text-slate-800">
-                        ${prod.price.toFixed(2)}
+                      <td className="py-3 px-3 font-mono tabular-nums text-xs text-right text-slate-800 whitespace-nowrap">
+                        {formatCurrency(prod.price, prod.currency)}
                       </td>
                       <td className="py-3 px-3 font-mono tabular-nums text-xs text-right text-slate-800">
                         {prod.physical_stock}

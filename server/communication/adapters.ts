@@ -273,277 +273,7 @@ export class GmailAdapter implements CommunicationAdapter {
 }
 
 /**
- * 2. WhatsAppCloudAdapter — Official WhatsApp Business Cloud API
- */
-export class WhatsAppCloudAdapter implements CommunicationAdapter {
-  readonly provider = 'whatsapp_cloud';
-  readonly channel: ChannelType = 'WHATSAPP';
-  readonly displayName = 'WhatsApp Business Cloud API';
-  private readonly requiredEnv = [
-    'WHATSAPP_ACCESS_TOKEN',
-    'WHATSAPP_PHONE_NUMBER_ID',
-    'WHATSAPP_VERIFY_TOKEN',
-    'WHATSAPP_APP_SECRET',
-  ];
-
-  getCapabilities(): ProviderCapabilities {
-    return {
-      inbound_webhooks: true,
-      outbound_messages: true,
-      threading: true,
-      attachments: true,
-      delivery_callbacks: true,
-      template_window_enforced: true,
-      oauth_required: false,
-      simulated_only: false,
-    };
-  }
-
-  getStatus(): AdapterStatusInfo {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    return {
-      provider: this.provider,
-      channel: this.channel,
-      display_name: this.displayName,
-      connection_status: missing.length === 0 ? 'CONNECTED' : 'NOT_CONFIGURED',
-      capabilities: this.getCapabilities(),
-      required_env_vars: this.requiredEnv,
-      missing_env_vars: missing,
-      setup_notes:
-        'Requires Meta WhatsApp Business Cloud API access token, phone number ID, verify token, and app secret. Enforces 24h customer-care messaging window.',
-    };
-  }
-
-  async validateConnection() {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { ok: false, status: 'NOT_CONFIGURED' as ConnectionStatus, detail: `Missing: ${missing.join(', ')}` };
-    }
-    try {
-      const res = await fetch(
-        `https://graph.facebook.com/v20.0/${encodeURIComponent(process.env.WHATSAPP_PHONE_NUMBER_ID!)}`,
-        { headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` } }
-      );
-      if (!res.ok) return { ok: false, status: 'ERROR' as ConnectionStatus, detail: `Graph API returned ${res.status}` };
-      return { ok: true, status: 'CONNECTED' as ConnectionStatus, detail: 'WhatsApp Cloud phone number verified.' };
-    } catch (err) {
-      return { ok: false, status: 'ERROR' as ConnectionStatus, detail: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  verifyWebhookSignature(rawBody: string, headers: Record<string, string | undefined>): boolean {
-    const secret = process.env.WHATSAPP_APP_SECRET;
-    const sig = headers['x-hub-signature-256'];
-    if (!secret || !sig) return false;
-    const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
-    return timingSafeCompareHex(expected, sig);
-  }
-
-  normalizeInbound(
-    businessId: string,
-    raw: Record<string, unknown>,
-    policies: BusinessPolicies,
-    correlationId?: string
-  ): NormalizedMessage {
-    const entry = ((raw.entry as Array<Record<string, unknown>>)?.[0] ?? {}) as Record<string, unknown>;
-    const change = ((entry.changes as Array<Record<string, unknown>>)?.[0]?.value ?? raw) as Record<string, unknown>;
-    const msg = ((change.messages as Array<Record<string, unknown>>)?.[0] ?? raw) as Record<string, unknown>;
-    const sender = String(msg.from || raw.sender || 'unknown_whatsapp');
-    const textBody = (msg.text as { body?: string } | undefined)?.body ?? String(raw.content || '');
-    const attachments = normalizeAttachments(raw.attachments, policies);
-
-    return {
-      internal_message_id: `msg_${crypto.randomUUID().slice(0, 10)}`,
-      business_id: businessId,
-      provider: this.provider,
-      channel: this.channel,
-      external_account_id: process.env.WHATSAPP_PHONE_NUMBER_ID || 'whatsapp_business',
-      external_message_id: String(msg.id || raw.external_message_id || `wa_${crypto.randomUUID().slice(0, 10)}`),
-      external_conversation_id: `wa_conv_${sender}`,
-      sender,
-      recipient: process.env.WHATSAPP_PHONE_NUMBER_ID || 'business_whatsapp',
-      customer_identity: sender,
-      content: textBody,
-      message_type: attachments.length > 0 && !textBody ? 'ATTACHMENT' : 'TEXT',
-      attachments,
-      timestamp: new Date().toISOString(),
-      reply_reference: (msg.context as { id?: string } | undefined)?.id ?? null,
-      delivery_status: 'RECEIVED',
-      processing_status: 'RECEIVED',
-      correlation_id: correlationId || `corr_${crypto.randomUUID().slice(0, 10)}`,
-      is_simulated: false,
-    };
-  }
-
-  async sendOutbound(req: OutboundSendRequest): Promise<OutboundSendResult> {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { status: 'FAILED', provider_message_id: null, error: `WhatsApp Cloud not configured (${missing.join(', ')})` };
-    }
-    try {
-      const res = await fetch(
-        `https://graph.facebook.com/v20.0/${encodeURIComponent(process.env.WHATSAPP_PHONE_NUMBER_ID!)}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: req.recipient,
-            type: 'text',
-            text: { body: req.content },
-          }),
-        }
-      );
-      if (!res.ok) return { status: 'FAILED', provider_message_id: null, error: `WhatsApp API HTTP ${res.status}` };
-      const data = (await res.json()) as { messages?: Array<{ id: string }> };
-      return { status: 'SENT', provider_message_id: data.messages?.[0]?.id ?? null };
-    } catch (err) {
-      return { status: 'UNKNOWN', provider_message_id: null, outcome_uncertain: true, error: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  handleDeliveryCallback(raw: Record<string, unknown>): DeliveryCallbackPayload | null {
-    const statusObj = raw.status_event as { id?: string; status?: string } | undefined;
-    if (!statusObj?.id) return null;
-    const mapped =
-      statusObj.status === 'delivered' || statusObj.status === 'read'
-        ? 'DELIVERED'
-        : statusObj.status === 'failed'
-        ? 'FAILED'
-        : 'SENT';
-    return { provider_message_id: statusObj.id, delivery_status: mapped, raw_event: raw };
-  }
-
-  async disconnect() {
-    return { disconnected: true, detail: 'Remove WHATSAPP_* env vars on server to disconnect.' };
-  }
-}
-
-/**
- * 3. TelegramAdapter — Official Telegram Bot API
- */
-export class TelegramAdapter implements CommunicationAdapter {
-  readonly provider = 'telegram';
-  readonly channel: ChannelType = 'TELEGRAM';
-  readonly displayName = 'Telegram Bot API';
-  private readonly requiredEnv = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET'];
-
-  getCapabilities(): ProviderCapabilities {
-    return {
-      inbound_webhooks: true,
-      outbound_messages: true,
-      threading: true,
-      attachments: true,
-      delivery_callbacks: false,
-      template_window_enforced: false,
-      oauth_required: false,
-      simulated_only: false,
-    };
-  }
-
-  getStatus(): AdapterStatusInfo {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    return {
-      provider: this.provider,
-      channel: this.channel,
-      display_name: this.displayName,
-      connection_status: missing.length === 0 ? 'CONNECTED' : 'NOT_CONFIGURED',
-      capabilities: this.getCapabilities(),
-      required_env_vars: this.requiredEnv,
-      missing_env_vars: missing,
-      setup_notes: 'Create a bot via @BotFather, set TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET for X-Telegram-Bot-Api-Secret-Token verification.',
-    };
-  }
-
-  async validateConnection() {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { ok: false, status: 'NOT_CONFIGURED' as ConnectionStatus, detail: `Missing: ${missing.join(', ')}` };
-    }
-    try {
-      const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/getMe`);
-      if (!res.ok) return { ok: false, status: 'ERROR' as ConnectionStatus, detail: `Telegram getMe HTTP ${res.status}` };
-      return { ok: true, status: 'CONNECTED' as ConnectionStatus, detail: 'Telegram Bot token verified via getMe.' };
-    } catch (err) {
-      return { ok: false, status: 'ERROR' as ConnectionStatus, detail: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  verifyWebhookSignature(_rawBody: string, headers: Record<string, string | undefined>): boolean {
-    const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-    const token = headers['x-telegram-bot-api-secret-token'];
-    if (!secret || !token) return false;
-    return timingSafeCompareHex(secret, token);
-  }
-
-  normalizeInbound(
-    businessId: string,
-    raw: Record<string, unknown>,
-    policies: BusinessPolicies,
-    correlationId?: string
-  ): NormalizedMessage {
-    const msg = (raw.message ?? raw) as Record<string, unknown>;
-    const from = (msg.from ?? {}) as Record<string, unknown>;
-    const chat = (msg.chat ?? {}) as Record<string, unknown>;
-    const sender = from.username ? `@${from.username}` : String(from.id || raw.sender || 'telegram_user');
-    const attachments = normalizeAttachments(raw.attachments, policies);
-
-    return {
-      internal_message_id: `msg_${crypto.randomUUID().slice(0, 10)}`,
-      business_id: businessId,
-      provider: this.provider,
-      channel: this.channel,
-      external_account_id: 'telegram_bot',
-      external_message_id: String(msg.message_id || raw.update_id || `tg_${crypto.randomUUID().slice(0, 10)}`),
-      external_conversation_id: `tg_chat_${chat.id || sender}`,
-      sender,
-      recipient: 'telegram_bot',
-      customer_identity: sender,
-      content: String(msg.text || raw.content || ''),
-      message_type: attachments.length > 0 && !msg.text ? 'ATTACHMENT' : 'TEXT',
-      attachments,
-      timestamp: new Date().toISOString(),
-      reply_reference: null,
-      delivery_status: 'RECEIVED',
-      processing_status: 'RECEIVED',
-      correlation_id: correlationId || `corr_${crypto.randomUUID().slice(0, 10)}`,
-      is_simulated: false,
-    };
-  }
-
-  async sendOutbound(req: OutboundSendRequest): Promise<OutboundSendResult> {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { status: 'FAILED', provider_message_id: null, error: `Telegram not configured (${missing.join(', ')})` };
-    }
-    try {
-      const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: req.recipient, text: req.content }),
-      });
-      if (!res.ok) return { status: 'FAILED', provider_message_id: null, error: `Telegram API HTTP ${res.status}` };
-      const data = (await res.json()) as { result?: { message_id?: number } };
-      return { status: 'SENT', provider_message_id: data.result?.message_id ? String(data.result.message_id) : null };
-    } catch (err) {
-      return { status: 'UNKNOWN', provider_message_id: null, outcome_uncertain: true, error: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  handleDeliveryCallback(): DeliveryCallbackPayload | null {
-    return null;
-  }
-
-  async disconnect() {
-    return { disconnected: true, detail: 'Remove TELEGRAM_* env vars to disconnect.' };
-  }
-}
-
-/**
- * 4. TwilioSMSAdapter — Official Twilio Programmable SMS
+ * 2. TwilioSMSAdapter — Official Twilio Programmable SMS
  */
 export class TwilioSMSAdapter implements CommunicationAdapter {
   readonly provider = 'twilio_sms';
@@ -669,197 +399,7 @@ export class TwilioSMSAdapter implements CommunicationAdapter {
 }
 
 /**
- * 5. InstagramMessagingAdapter — Meta Instagram Messaging API
- */
-export class InstagramMessagingAdapter implements CommunicationAdapter {
-  readonly provider = 'instagram';
-  readonly channel: ChannelType = 'INSTAGRAM';
-  readonly displayName = 'Instagram Messaging API';
-  private readonly requiredEnv = ['META_PAGE_ACCESS_TOKEN', 'META_APP_SECRET', 'META_VERIFY_TOKEN', 'INSTAGRAM_ACCOUNT_ID'];
-
-  getCapabilities(): ProviderCapabilities {
-    return {
-      inbound_webhooks: true,
-      outbound_messages: true,
-      threading: true,
-      attachments: true,
-      delivery_callbacks: true,
-      template_window_enforced: true,
-      oauth_required: true,
-      simulated_only: false,
-    };
-  }
-
-  getStatus(): AdapterStatusInfo {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    return {
-      provider: this.provider,
-      channel: this.channel,
-      display_name: this.displayName,
-      connection_status: missing.length === 0 ? 'CONNECTED' : 'NOT_CONFIGURED',
-      capabilities: this.getCapabilities(),
-      required_env_vars: this.requiredEnv,
-      missing_env_vars: missing,
-      setup_notes: 'Requires Instagram Professional Account linked to Meta App with instagram_manage_messages permission.',
-    };
-  }
-
-  async validateConnection() {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { ok: false, status: 'NOT_CONFIGURED' as ConnectionStatus, detail: `Missing: ${missing.join(', ')}` };
-    }
-    return { ok: true, status: 'CONNECTED' as ConnectionStatus, detail: 'Instagram Graph credentials present.' };
-  }
-
-  verifyWebhookSignature(rawBody: string, headers: Record<string, string | undefined>): boolean {
-    const secret = process.env.META_APP_SECRET;
-    const sig = headers['x-hub-signature-256'];
-    if (!secret || !sig) return false;
-    const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
-    return timingSafeCompareHex(expected, sig);
-  }
-
-  normalizeInbound(businessId: string, raw: Record<string, unknown>, policies: BusinessPolicies, correlationId?: string): NormalizedMessage {
-    const sender = String(raw.sender_id || raw.sender || '@unknown_ig');
-    const attachments = normalizeAttachments(raw.attachments, policies);
-    return {
-      internal_message_id: `msg_${crypto.randomUUID().slice(0, 10)}`,
-      business_id: businessId,
-      provider: this.provider,
-      channel: this.channel,
-      external_account_id: process.env.INSTAGRAM_ACCOUNT_ID || 'ig_account',
-      external_message_id: String(raw.mid || raw.external_message_id || `ig_${crypto.randomUUID().slice(0, 10)}`),
-      external_conversation_id: `ig_dm_${sender}`,
-      sender,
-      recipient: process.env.INSTAGRAM_ACCOUNT_ID || 'business_ig',
-      customer_identity: sender,
-      content: String(raw.text || raw.content || ''),
-      message_type: attachments.length > 0 && !raw.text ? 'ATTACHMENT' : 'TEXT',
-      attachments,
-      timestamp: new Date().toISOString(),
-      reply_reference: null,
-      delivery_status: 'RECEIVED',
-      processing_status: 'RECEIVED',
-      correlation_id: correlationId || `corr_${crypto.randomUUID().slice(0, 10)}`,
-      is_simulated: false,
-    };
-  }
-
-  async sendOutbound(req: OutboundSendRequest): Promise<OutboundSendResult> {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { status: 'FAILED', provider_message_id: null, error: `Instagram API not configured (${missing.join(', ')})` };
-    }
-    return { status: 'FAILED', provider_message_id: null, error: `Instagram outbound dispatch requires live Meta app review approval for ${req.recipient}` };
-  }
-
-  handleDeliveryCallback(): DeliveryCallbackPayload | null {
-    return null;
-  }
-
-  async disconnect() {
-    return { disconnected: true, detail: 'Remove META_* and INSTAGRAM_ACCOUNT_ID env vars to disconnect.' };
-  }
-}
-
-/**
- * 6. FacebookMessengerAdapter — Meta Messenger Platform
- */
-export class FacebookMessengerAdapter implements CommunicationAdapter {
-  readonly provider = 'facebook_messenger';
-  readonly channel: ChannelType = 'MESSENGER';
-  readonly displayName = 'Facebook Messenger Platform';
-  private readonly requiredEnv = ['META_PAGE_ACCESS_TOKEN', 'META_APP_SECRET', 'META_VERIFY_TOKEN', 'FACEBOOK_PAGE_ID'];
-
-  getCapabilities(): ProviderCapabilities {
-    return {
-      inbound_webhooks: true,
-      outbound_messages: true,
-      threading: true,
-      attachments: true,
-      delivery_callbacks: true,
-      template_window_enforced: true,
-      oauth_required: true,
-      simulated_only: false,
-    };
-  }
-
-  getStatus(): AdapterStatusInfo {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    return {
-      provider: this.provider,
-      channel: this.channel,
-      display_name: this.displayName,
-      connection_status: missing.length === 0 ? 'CONNECTED' : 'NOT_CONFIGURED',
-      capabilities: this.getCapabilities(),
-      required_env_vars: this.requiredEnv,
-      missing_env_vars: missing,
-      setup_notes: 'Requires Facebook Page Access Token with pages_messaging permission and verified Meta webhook.',
-    };
-  }
-
-  async validateConnection() {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { ok: false, status: 'NOT_CONFIGURED' as ConnectionStatus, detail: `Missing: ${missing.join(', ')}` };
-    }
-    return { ok: true, status: 'CONNECTED' as ConnectionStatus, detail: 'Facebook Messenger credentials present.' };
-  }
-
-  verifyWebhookSignature(rawBody: string, headers: Record<string, string | undefined>): boolean {
-    const secret = process.env.META_APP_SECRET;
-    const sig = headers['x-hub-signature-256'];
-    if (!secret || !sig) return false;
-    const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
-    return timingSafeCompareHex(expected, sig);
-  }
-
-  normalizeInbound(businessId: string, raw: Record<string, unknown>, policies: BusinessPolicies, correlationId?: string): NormalizedMessage {
-    const sender = String(raw.psid || raw.sender || 'fb_unknown');
-    const attachments = normalizeAttachments(raw.attachments, policies);
-    return {
-      internal_message_id: `msg_${crypto.randomUUID().slice(0, 10)}`,
-      business_id: businessId,
-      provider: this.provider,
-      channel: this.channel,
-      external_account_id: process.env.FACEBOOK_PAGE_ID || 'fb_page',
-      external_message_id: String(raw.mid || raw.external_message_id || `fb_${crypto.randomUUID().slice(0, 10)}`),
-      external_conversation_id: `fb_thread_${sender}`,
-      sender,
-      recipient: process.env.FACEBOOK_PAGE_ID || 'business_fb',
-      customer_identity: sender,
-      content: String(raw.text || raw.content || ''),
-      message_type: attachments.length > 0 && !raw.text ? 'ATTACHMENT' : 'TEXT',
-      attachments,
-      timestamp: new Date().toISOString(),
-      reply_reference: null,
-      delivery_status: 'RECEIVED',
-      processing_status: 'RECEIVED',
-      correlation_id: correlationId || `corr_${crypto.randomUUID().slice(0, 10)}`,
-      is_simulated: false,
-    };
-  }
-
-  async sendOutbound(req: OutboundSendRequest): Promise<OutboundSendResult> {
-    const missing = evaluateEnvVars(this.requiredEnv);
-    if (missing.length > 0) {
-      return { status: 'FAILED', provider_message_id: null, error: `Messenger not configured (${missing.join(', ')})` };
-    }
-    return { status: 'FAILED', provider_message_id: null, error: `Messenger outbound dispatch requires approved Meta page token for ${req.recipient}` };
-  }
-
-  handleDeliveryCallback(): DeliveryCallbackPayload | null {
-    return null;
-  }
-
-  async disconnect() {
-    return { disconnected: true, detail: 'Remove META_* and FACEBOOK_PAGE_ID env vars to disconnect.' };
-  }
-}
-
-/**
- * 7. GenericWebhookAdapter — Authenticated third-party HMAC webhook
+ * 3. GenericWebhookAdapter — Authenticated third-party HMAC webhook
  */
 export class GenericWebhookAdapter implements CommunicationAdapter {
   readonly provider = 'generic_webhook';
@@ -954,7 +494,7 @@ export class GenericWebhookAdapter implements CommunicationAdapter {
 }
 
 /**
- * 8. SandboxAdapter — SIMULATED multi-channel adapter feeding the exact same backend pipeline
+ * 4. SandboxAdapter — SIMULATED adapter for Gmail & SMS feeding the exact same backend pipeline
  * Never sends real external messages.
  */
 export class SandboxAdapter implements CommunicationAdapter {
@@ -962,7 +502,7 @@ export class SandboxAdapter implements CommunicationAdapter {
   readonly channel: ChannelType;
   readonly displayName: string;
 
-  constructor(channel: ChannelType = 'WHATSAPP') {
+  constructor(channel: ChannelType = 'GMAIL') {
     this.channel = channel;
     this.provider = `sandbox_${channel.toLowerCase()}`;
     this.displayName = `Sandbox ${channel} (SIMULATED)`;
@@ -1012,7 +552,7 @@ export class SandboxAdapter implements CommunicationAdapter {
     policies: BusinessPolicies,
     correlationId?: string
   ): NormalizedMessage {
-    const channel = (String(raw.channel || this.channel).toUpperCase() as ChannelType) || 'WHATSAPP';
+    const channel = (String(raw.channel || this.channel).toUpperCase() as ChannelType) || 'GMAIL';
     const sender = String(raw.sender || raw.customer_identity || 'sandbox_customer');
     const attachments = normalizeAttachments(raw.attachments, policies);
 
@@ -1077,29 +617,21 @@ export class SandboxAdapter implements CommunicationAdapter {
 
 export function getAllProviderAdapters(): CommunicationAdapter[] {
   return [
-    new SandboxAdapter('WHATSAPP'),
+    new SandboxAdapter('GMAIL'),
     new GmailAdapter(),
-    new TelegramAdapter(),
-    new WhatsAppCloudAdapter(),
     new TwilioSMSAdapter(),
-    new InstagramMessagingAdapter(),
-    new FacebookMessengerAdapter(),
     new GenericWebhookAdapter(),
   ];
 }
 
 export function getAdapterByProvider(provider: string, channel?: ChannelType): CommunicationAdapter {
   if (provider === 'sandbox' || provider.startsWith('sandbox_')) {
-    return new SandboxAdapter(channel || 'WHATSAPP');
+    return new SandboxAdapter(channel || 'GMAIL');
   }
   const map: Record<string, CommunicationAdapter> = {
     gmail: new GmailAdapter(),
-    telegram: new TelegramAdapter(),
-    whatsapp_cloud: new WhatsAppCloudAdapter(),
     twilio_sms: new TwilioSMSAdapter(),
-    instagram: new InstagramMessagingAdapter(),
-    facebook_messenger: new FacebookMessengerAdapter(),
     generic_webhook: new GenericWebhookAdapter(),
   };
-  return map[provider] ?? new SandboxAdapter(channel || 'WHATSAPP');
+  return map[provider] ?? new SandboxAdapter(channel || 'GMAIL');
 }

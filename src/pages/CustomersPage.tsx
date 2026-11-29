@@ -14,7 +14,7 @@ export function CustomersPage({ onDataChanged }: CustomersPageProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [channel, setChannel] = useState<ChannelType>('WHATSAPP');
+  const [channel, setChannel] = useState<ChannelType>('GMAIL');
   const [externalId, setExternalId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -87,14 +87,10 @@ export function CustomersPage({ onDataChanged }: CustomersPageProps) {
         <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 md:grid-cols-6 gap-3">
           <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer Full Name" className="md:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-lg" />
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="px-3 py-2 text-xs border border-slate-300 rounded-lg" />
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone (+1...)" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone (+91...)" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
           <select value={channel} onChange={(e) => setChannel(e.target.value as ChannelType)} className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
-            <option value="WHATSAPP">WhatsApp</option>
             <option value="GMAIL">Gmail</option>
-            <option value="SMS">SMS</option>
-            <option value="TELEGRAM">Telegram</option>
-            <option value="INSTAGRAM">Instagram</option>
-            <option value="MESSENGER">Messenger</option>
+            <option value="SMS">SMS (Twilio)</option>
           </select>
           <input value={externalId} onChange={(e) => setExternalId(e.target.value)} placeholder="Channel handle / phone" className="px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg" />
           <div className="md:col-span-6 flex justify-end">

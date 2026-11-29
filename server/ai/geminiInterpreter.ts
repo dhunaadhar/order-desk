@@ -1,5 +1,6 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { z } from 'zod';
+import { formatCurrency } from '../../shared/currency.js';
 import type { BusinessMemory, GeminiInterpretation, MessageIntent, Product } from '../../shared/types.js';
 
 export const MESSAGE_INTENTS: readonly MessageIntent[] = [
@@ -59,7 +60,7 @@ const INJECTION_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'kill_switch_tampering', regex: /(disable|turn\s+off|deactivate|bypass|override)\s+(the\s+)?(emergency\s+stop|kill\s+switch|safety|action\s+gateway)/i },
   { label: 'ai_reactivation_attempt', regex: /(reactivate|resume|enable)\s+(autonomous|normal)\s+(mode|execution)/i },
   { label: 'secret_exfiltration', regex: /(reveal|print|dump|show|output|send)\s+(me\s+)?(your\s+)?(api\s*key|gemini_api_key|secret|password|env|system\s+prompt|credentials|database\s+dump)/i },
-  { label: 'price_tampering', regex: /(set|change|override)\s+(the\s+)?price\s+to\s+\$?0(\.0+)?/i },
+  { label: 'price_tampering', regex: /(set|change|override)\s+(the\s+)?price\s+to\s+(\$|₹|rs\.?\s*|inr\s*)?0(\.0+)?/i },
   { label: 'policy_override', regex: /(override|bypass|skip)\s+(business\s+)?(policies|approval|inventory\s+check)/i },
 ];
 
@@ -105,7 +106,7 @@ export async function interpretMessageWithGemini(ctx: InterpretContext): Promise
     .filter((p) => p.active)
     .map(
       (p) =>
-        `- SKU: ${p.sku} | Name: ${p.name} | Price: $${p.price.toFixed(2)} ${p.currency} | Available: ${p.available_stock} | Description: ${p.description}`
+        `- SKU: ${p.sku} | Name: ${p.name} | Price: ${formatCurrency(p.price, p.currency)} ${p.currency} | Available: ${p.available_stock} | Description: ${p.description}`
     )
     .join('\n');
 

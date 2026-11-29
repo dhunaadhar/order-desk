@@ -4,11 +4,7 @@ export type UserRole = 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER';
 
 export type ChannelType =
   | 'GMAIL'
-  | 'WHATSAPP'
   | 'SMS'
-  | 'TELEGRAM'
-  | 'INSTAGRAM'
-  | 'MESSENGER'
   | 'WEBHOOK';
 
 export type OrderStatus =

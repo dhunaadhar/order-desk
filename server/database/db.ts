@@ -39,8 +39,8 @@ export function initializeSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS businesses (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      currency TEXT NOT NULL DEFAULT 'USD',
-      timezone TEXT NOT NULL DEFAULT 'America/Los_Angeles',
+      currency TEXT NOT NULL DEFAULT 'INR',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
       policies TEXT NOT NULL,
       is_synthetic_demo INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
@@ -102,7 +102,7 @@ export function initializeSchema(db: Database.Database): void {
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       price REAL NOT NULL CHECK(price >= 0),
-      currency TEXT NOT NULL DEFAULT 'USD',
+      currency TEXT NOT NULL DEFAULT 'INR',
       physical_stock INTEGER NOT NULL DEFAULT 0 CHECK(physical_stock >= 0),
       reserved_stock INTEGER NOT NULL DEFAULT 0 CHECK(reserved_stock >= 0),
       reorder_level INTEGER NOT NULL DEFAULT 10 CHECK(reorder_level >= 0),
@@ -124,7 +124,7 @@ export function initializeSchema(db: Database.Database): void {
       )),
       subtotal REAL NOT NULL DEFAULT 0,
       total REAL NOT NULL DEFAULT 0,
-      currency TEXT NOT NULL DEFAULT 'USD',
+      currency TEXT NOT NULL DEFAULT 'INR',
       source_channel TEXT NOT NULL,
       requested_delivery_date TEXT,
       tracking_number TEXT,

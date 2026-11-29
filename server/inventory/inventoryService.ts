@@ -369,9 +369,14 @@ export function createProduct(
   const now = new Date().toISOString();
 
   const tx = db.transaction(() => {
+    const biz = db
+      .prepare('SELECT currency FROM businesses WHERE id = ?')
+      .get(businessId) as { currency: string } | undefined;
+    const currency = biz?.currency || 'INR';
+
     db.prepare(`
       INSERT INTO products (id, business_id, sku, name, description, price, currency, physical_stock, reserved_stock, reorder_level, active)
-      VALUES (?, ?, ?, ?, ?, ?, 'USD', ?, 0, ?, 1)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1)
     `).run(
       id,
       businessId,
@@ -379,6 +384,7 @@ export function createProduct(
       input.name.trim(),
       input.description.trim(),
       input.price,
+      currency,
       input.physical_stock,
       input.reorder_level
     );

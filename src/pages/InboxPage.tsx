@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
+import { formatCurrency } from '../../shared/currency';
 import type {
   Conversation,
   Customer,
@@ -16,11 +17,7 @@ interface InboxPageProps {
 const INBOX_FILTERS = [
   { id: 'ALL', label: 'All' },
   { id: 'GMAIL', label: 'Gmail' },
-  { id: 'WHATSAPP', label: 'WhatsApp' },
   { id: 'SMS', label: 'SMS' },
-  { id: 'TELEGRAM', label: 'Telegram' },
-  { id: 'INSTAGRAM', label: 'Instagram' },
-  { id: 'MESSENGER', label: 'Messenger' },
   { id: 'UNREAD', label: 'Unread' },
   { id: 'NEEDS_ATTENTION', label: 'Needs Attention' },
   { id: 'ORDER_RELATED', label: 'Order-Related' },
@@ -389,13 +386,13 @@ export function InboxPage({ onDataChanged }: InboxPageProps) {
                             <span>
                               {it.quantity}× {it.sku}
                             </span>
-                            <span>${it.line_total.toFixed(2)}</span>
+                            <span>{formatCurrency(it.line_total, detail.order?.currency)}</span>
                           </div>
                         ))}
                       </div>
                       <div className="pt-1 border-t border-slate-100 flex justify-between font-semibold text-slate-900 font-mono tabular-nums">
                         <span>Total</span>
-                        <span>${detail.order.total.toFixed(2)}</span>
+                        <span>{formatCurrency(detail.order.total, detail.order.currency)}</span>
                       </div>
                     </div>
                   ) : (

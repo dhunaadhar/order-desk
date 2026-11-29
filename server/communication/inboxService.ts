@@ -21,7 +21,7 @@ export function listConversations(
   const clauses = ['c.business_id = ?'];
   const params: unknown[] = [businessId];
 
-  const channels = new Set(['GMAIL', 'WHATSAPP', 'SMS', 'TELEGRAM', 'INSTAGRAM', 'MESSENGER', 'WEBHOOK']);
+  const channels = new Set(['GMAIL', 'SMS', 'WEBHOOK']);
   const upper = filter.toUpperCase();
 
   if (channels.has(upper)) {

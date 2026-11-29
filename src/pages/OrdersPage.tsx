@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { formatCurrency } from '../../shared/currency';
 import type { Order } from '../../shared/types';
 import { api } from '../services/api';
 
@@ -181,7 +182,7 @@ export function OrdersPage({ onDataChanged }: OrdersPageProps) {
                           </span>
                         </td>
                         <td className="py-3 px-3 font-mono tabular-nums text-xs text-slate-900 text-right whitespace-nowrap">
-                          ${ord.total.toFixed(2)}
+                          {formatCurrency(ord.total, ord.currency)}
                         </td>
                         <td className="py-3 px-5 text-right whitespace-nowrap text-xs">
                           <span className="text-slate-500 hover:text-slate-900">
@@ -198,9 +199,9 @@ export function OrdersPage({ onDataChanged }: OrdersPageProps) {
                                 {ord.items?.map((it) => (
                                   <div key={it.id} className="flex justify-between font-mono tabular-nums text-slate-700">
                                     <span>
-                                      {it.sku} · {it.product_name} ({it.quantity} × ${it.unit_price.toFixed(2)})
+                                      {it.sku} · {it.product_name} ({it.quantity} × {formatCurrency(it.unit_price, ord.currency)})
                                     </span>
-                                    <span>${it.line_total.toFixed(2)}</span>
+                                    <span>{formatCurrency(it.line_total, ord.currency)}</span>
                                   </div>
                                 ))}
                                 {ord.notes && <div className="text-slate-500 pt-1">Notes: {ord.notes}</div>}
