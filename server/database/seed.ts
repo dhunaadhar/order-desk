@@ -651,13 +651,103 @@ function seedAllDemoData(db: Database.Database, insideTx: boolean): void {
 
     // 14. Integration Connections (Active: Sandbox, Gmail OAuth 2.0, Twilio SMS, Generic Webhook)
     const insertConn = db.prepare(`
-      INSERT INTO integration_connections (id, business_id, provider, channel, display_name, connection_status, configuration_metadata, capabilities, last_verified_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO integration_connections (
+        id, business_id, provider, channel, display_name, connection_status,
+        external_account_id, signing_secret_ref, configuration_metadata, capabilities, last_verified_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    insertConn.run('ic_sandbox', NORTHSTAR_BUSINESS_ID, 'sandbox', 'GMAIL', 'Multi-Channel Sandbox (SIMULATED)', 'SIMULATED', JSON.stringify({ channels: ['GMAIL', 'SMS'] }), JSON.stringify({ inbound_webhooks: true, outbound_messages: true, threading: true, attachments: true, delivery_callbacks: true, template_window_enforced: false, oauth_required: false, simulated_only: true }), createdAt);
-    insertConn.run('ic_gmail', NORTHSTAR_BUSINESS_ID, 'gmail', 'GMAIL', 'Gmail (Official OAuth 2.0 API)', 'NOT_CONFIGURED', JSON.stringify({ scope: 'gmail.readonly, gmail.send' }), JSON.stringify({ inbound_webhooks: true, outbound_messages: true, threading: true, attachments: true, delivery_callbacks: false, template_window_enforced: false, oauth_required: true, simulated_only: false }), null);
-    insertConn.run('ic_twilio', NORTHSTAR_BUSINESS_ID, 'twilio_sms', 'SMS', 'Twilio Programmable SMS', 'NOT_CONFIGURED', JSON.stringify({ webhook_path: '/api/webhooks/twilio' }), JSON.stringify({ inbound_webhooks: true, outbound_messages: true, threading: false, attachments: true, delivery_callbacks: true, template_window_enforced: false, oauth_required: false, simulated_only: false }), null);
-    insertConn.run('ic_webhook', NORTHSTAR_BUSINESS_ID, 'generic_webhook', 'WEBHOOK', 'Generic Authenticated Webhook', 'NOT_CONFIGURED', JSON.stringify({ webhook_path: '/api/webhooks/generic', signature_header: 'X-OrderDesk-Signature' }), JSON.stringify({ inbound_webhooks: true, outbound_messages: false, threading: true, attachments: true, delivery_callbacks: false, template_window_enforced: false, oauth_required: false, simulated_only: false }), null);
+    insertConn.run(
+      'ic_sandbox',
+      NORTHSTAR_BUSINESS_ID,
+      'sandbox',
+      'GMAIL',
+      'Multi-Channel Sandbox (SIMULATED)',
+      'SIMULATED',
+      'sandbox_northstar',
+      null,
+      JSON.stringify({ channels: ['GMAIL', 'SMS'] }),
+      JSON.stringify({
+        inbound_webhooks: true,
+        outbound_messages: true,
+        threading: true,
+        attachments: true,
+        delivery_callbacks: true,
+        template_window_enforced: false,
+        oauth_required: false,
+        simulated_only: true,
+      }),
+      createdAt
+    );
+    insertConn.run(
+      'ic_gmail',
+      NORTHSTAR_BUSINESS_ID,
+      'gmail',
+      'GMAIL',
+      'Gmail (Official OAuth 2.0 API)',
+      'NOT_CONFIGURED',
+      process.env.GMAIL_USER_EMAIL?.trim() || null,
+      'GMAIL_PUBSUB_AUDIENCE',
+      JSON.stringify({ scope: 'gmail.readonly, gmail.send', webhook_path: '/api/webhooks/gmail' }),
+      JSON.stringify({
+        inbound_webhooks: true,
+        outbound_messages: true,
+        threading: true,
+        attachments: true,
+        delivery_callbacks: false,
+        template_window_enforced: false,
+        oauth_required: true,
+        simulated_only: false,
+      }),
+      null
+    );
+    insertConn.run(
+      'ic_twilio',
+      NORTHSTAR_BUSINESS_ID,
+      'twilio_sms',
+      'SMS',
+      'Twilio Programmable SMS',
+      'NOT_CONFIGURED',
+      process.env.TWILIO_ACCOUNT_SID?.trim() || null,
+      'TWILIO_AUTH_TOKEN',
+      JSON.stringify({
+        webhook_path: '/api/webhooks/twilio',
+        phone_number: process.env.TWILIO_PHONE_NUMBER?.trim() || null,
+      }),
+      JSON.stringify({
+        inbound_webhooks: true,
+        outbound_messages: true,
+        threading: false,
+        attachments: true,
+        delivery_callbacks: true,
+        template_window_enforced: false,
+        oauth_required: false,
+        simulated_only: false,
+      }),
+      null
+    );
+    insertConn.run(
+      'ic_webhook',
+      NORTHSTAR_BUSINESS_ID,
+      'generic_webhook',
+      'WEBHOOK',
+      'Generic Authenticated Webhook',
+      'NOT_CONFIGURED',
+      process.env.GENERIC_WEBHOOK_ACCOUNT_ID?.trim() || null,
+      'GENERIC_WEBHOOK_SECRET',
+      JSON.stringify({ webhook_path: '/api/webhooks/generic', signature_header: 'X-OrderDesk-Signature' }),
+      JSON.stringify({
+        inbound_webhooks: true,
+        outbound_messages: false,
+        threading: true,
+        attachments: true,
+        delivery_callbacks: false,
+        template_window_enforced: false,
+        oauth_required: false,
+        simulated_only: false,
+      }),
+      null
+    );
   };
 
   if (insideTx) {

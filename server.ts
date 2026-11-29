@@ -4,14 +4,14 @@ import express, { type Express, type Request } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createApiRouter } from './server/api/router.js';
+import { createApiRouter, type ApiRouterOptions } from './server/api/router.js';
 import { getDb } from './server/database/db.js';
 import { seedDatabaseIfEmpty } from './server/database/seed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export function createExpressApp(injectedDb?: Database.Database): Express {
+export function createExpressApp(injectedDb?: Database.Database, routerOptions?: ApiRouterOptions): Express {
   const db = injectedDb ?? getDb();
   seedDatabaseIfEmpty(db);
 
@@ -28,10 +28,18 @@ export function createExpressApp(injectedDb?: Database.Database): Express {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+  app.use(
+    express.urlencoded({
+      extended: true,
+      limit: '2mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
 
   // Mount ORDER DESK backend API
-  app.use('/api', createApiRouter(db));
+  app.use('/api', createApiRouter(db, routerOptions));
 
   return app;
 }

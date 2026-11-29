@@ -1,11 +1,85 @@
 import type Database from 'better-sqlite3';
 import crypto from 'crypto';
-import type { ExecutionMode, SystemSafetyState, UserRole } from '../../shared/types.js';
+import type {
+  ActionType,
+  ExecutionMode,
+  InFlightActionSummary,
+  SystemSafetyState,
+  UserRole,
+} from '../../shared/types.js';
+
+export interface RegisteredInFlightAction {
+  action_id: string;
+  ledger_id: string;
+  business_id: string;
+  action_type: ActionType;
+  target_reference: string;
+  phase: 'PRE_DISPATCH' | 'DISPATCHED_IN_FLIGHT';
+  dispatched_to_external: boolean;
+  started_at: string;
+  epoch_at_start: number;
+  abortController: AbortController;
+  isAutonomous: boolean;
+}
+
+const inFlightRegistry = new Map<string, RegisteredInFlightAction>();
+
+export function registerInFlightAction(
+  entry: Omit<RegisteredInFlightAction, 'phase' | 'dispatched_to_external' | 'started_at' | 'abortController'>
+): RegisteredInFlightAction {
+  const rec: RegisteredInFlightAction = {
+    ...entry,
+    phase: 'PRE_DISPATCH',
+    dispatched_to_external: false,
+    started_at: new Date().toISOString(),
+    abortController: new AbortController(),
+  };
+  inFlightRegistry.set(rec.action_id, rec);
+  return rec;
+}
+
+export function markInFlightActionDispatched(actionId: string): void {
+  const rec = inFlightRegistry.get(actionId);
+  if (rec) {
+    rec.phase = 'DISPATCHED_IN_FLIGHT';
+    rec.dispatched_to_external = true;
+  }
+}
+
+export function unregisterInFlightAction(actionId: string): void {
+  inFlightRegistry.delete(actionId);
+}
+
+export function getInFlightAction(actionId: string): RegisteredInFlightAction | undefined {
+  return inFlightRegistry.get(actionId);
+}
+
+export function listInFlightActionsForBusiness(businessId: string): InFlightActionSummary[] {
+  const results: InFlightActionSummary[] = [];
+  for (const rec of inFlightRegistry.values()) {
+    if (rec.business_id === businessId) {
+      results.push({
+        action_id: rec.action_id,
+        ledger_id: rec.ledger_id,
+        business_id: rec.business_id,
+        action_type: rec.action_type,
+        target_reference: rec.target_reference,
+        phase: rec.phase,
+        dispatched_to_external: rec.dispatched_to_external,
+        started_at: rec.started_at,
+        epoch_at_start: rec.epoch_at_start,
+      });
+    }
+  }
+  return results;
+}
 
 export interface SafetyChangeResult {
   state: SystemSafetyState;
   cancelled_queued_actions: number;
   invalidated_retries: number;
+  aborted_pre_dispatch_actions: number;
+  in_flight_external_actions: InFlightActionSummary[];
   ledger_entry_id: string;
 }
 
@@ -30,7 +104,7 @@ export function getAuthoritativeSafetyState(
   try {
     const row = db
       .prepare(
-        `SELECT business_id, execution_mode, emergency_stop, changed_by, changed_at, reason
+        `SELECT business_id, execution_mode, emergency_stop, safety_epoch, changed_by, changed_at, reason
          FROM system_safety_state WHERE business_id = ?`
       )
       .get(businessId) as
@@ -38,6 +112,7 @@ export function getAuthoritativeSafetyState(
           business_id: string;
           execution_mode: ExecutionMode;
           emergency_stop: number;
+          safety_epoch: number;
           changed_by: string;
           changed_at: string;
           reason: string;
@@ -51,6 +126,7 @@ export function getAuthoritativeSafetyState(
           business_id: businessId,
           execution_mode: 'EMERGENCY_STOP',
           emergency_stop: true,
+          safety_epoch: 0,
           changed_by: 'FAIL_CLOSED_GUARD',
           changed_at: new Date().toISOString(),
           reason: 'Authoritative safety state record not found; failing closed.',
@@ -65,6 +141,7 @@ export function getAuthoritativeSafetyState(
         business_id: row.business_id,
         execution_mode: isEmergency ? 'EMERGENCY_STOP' : row.execution_mode,
         emergency_stop: isEmergency,
+        safety_epoch: Number(row.safety_epoch ?? 1),
         changed_by: row.changed_by,
         changed_at: row.changed_at,
         reason: row.reason,
@@ -77,6 +154,7 @@ export function getAuthoritativeSafetyState(
         business_id: businessId,
         execution_mode: 'EMERGENCY_STOP',
         emergency_stop: true,
+        safety_epoch: 0,
         changed_by: 'FAIL_CLOSED_GUARD',
         changed_at: new Date().toISOString(),
         reason: `Unable to read safety state (${err instanceof Error ? err.message : 'unknown error'}); failing closed.`,
@@ -87,10 +165,13 @@ export function getAuthoritativeSafetyState(
 
 /**
  * Updates execution mode or activates/deactivates Emergency Stop.
- * Enforces strict backend authorization:
+ * Enforces strict backend authorization & concurrency guarantees:
  * - AI/AGENT/SYSTEM actors can NEVER change safety state or reactivate from EMERGENCY_STOP.
  * - Reactivating from EMERGENCY_STOP requires an authenticated human with role OWNER or ADMIN.
- * - Activating EMERGENCY_STOP atomically cancels all pending queued tasks and invalidates pending autonomous retries.
+ * - Executes inside SQLite BEGIN IMMEDIATE and increments monotonic safety_epoch.
+ * - Activating EMERGENCY_STOP atomically cancels unstarted queued tasks, invalidates pending retries,
+ *   blocks unstarted QUEUED outbound rows, aborts PRE_DISPATCH in-flight autonomous actions, and
+ *   honestly reports already-dispatched external actions (never falsely claiming recall).
  */
 export function setSafetyMode(
   db: Database.Database,
@@ -177,15 +258,18 @@ export function setSafetyMode(
   const isEmergency = params.targetMode === 'EMERGENCY_STOP';
   let cancelledQueued = 0;
   let invalidatedRetries = 0;
+  let abortedPreDispatch = 0;
+  const inFlightExternalAtStop: InFlightActionSummary[] = [];
   const ledgerId = `act_${crypto.randomUUID().slice(0, 10)}`;
 
   const tx = db.transaction(() => {
     db.prepare(`
-      INSERT INTO system_safety_state (business_id, execution_mode, emergency_stop, changed_by, changed_at, reason)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO system_safety_state (business_id, execution_mode, emergency_stop, safety_epoch, changed_by, changed_at, reason)
+      VALUES (?, ?, ?, 1, ?, ?, ?)
       ON CONFLICT(business_id) DO UPDATE SET
         execution_mode = excluded.execution_mode,
         emergency_stop = excluded.emergency_stop,
+        safety_epoch = system_safety_state.safety_epoch + 1,
         changed_by = excluded.changed_by,
         changed_at = excluded.changed_at,
         reason = excluded.reason
@@ -212,13 +296,46 @@ export function setSafetyMode(
         .run(now, params.businessId);
       invalidatedRetries = invalidateRetryRes.changes;
 
-      // Also mark any queued (unstarted) outbound messages as BLOCKED
+      // Block unstarted QUEUED outbound messages (NEVER overwrite IN_FLIGHT external requests as BLOCKED!)
       db.prepare(
         `UPDATE outbound_messages
          SET status = 'BLOCKED'
          WHERE business_id = ? AND status = 'QUEUED'`
       ).run(params.businessId);
+
+      // Inspect in-flight autonomous actions for this business:
+      // - PRE_DISPATCH actions are aborted BEFORE crossing the external network boundary
+      // - DISPATCHED_IN_FLIGHT actions are already handed off to external providers and CANNOT be recalled;
+      //   track and report them honestly.
+      for (const rec of inFlightRegistry.values()) {
+        if (rec.business_id !== params.businessId || !rec.isAutonomous) continue;
+        if (!rec.dispatched_to_external) {
+          abortedPreDispatch += 1;
+          try {
+            rec.abortController.abort(new Error('EMERGENCY_STOP_BEFORE_DISPATCH'));
+          } catch {
+            // AbortSignal already aborted
+          }
+        } else {
+          inFlightExternalAtStop.push({
+            action_id: rec.action_id,
+            ledger_id: rec.ledger_id,
+            business_id: rec.business_id,
+            action_type: rec.action_type,
+            target_reference: rec.target_reference,
+            phase: rec.phase,
+            dispatched_to_external: true,
+            started_at: rec.started_at,
+            epoch_at_start: rec.epoch_at_start,
+          });
+        }
+      }
     }
+
+    const inFlightNote =
+      inFlightExternalAtStop.length > 0
+        ? `; ${inFlightExternalAtStop.length} already-dispatched external action(s) remain in flight (cannot be recalled; tracked to EXECUTED/FAILED/UNKNOWN)`
+        : '';
 
     db.prepare(`
       INSERT INTO action_ledger (
@@ -232,7 +349,7 @@ export function setSafetyMode(
       `HUMAN:${params.actorId}`,
       `system_safety_state:${params.businessId}`,
       isEmergency
-        ? `EMERGENCY STOP ACTIVATED (${cancelledQueued} queued tasks cancelled, ${invalidatedRetries} retries invalidated). Reason: ${reason}`
+        ? `EMERGENCY STOP ACTIVATED (${cancelledQueued} queued cancelled, ${invalidatedRetries} retries invalidated, ${abortedPreDispatch} pre-dispatch aborted${inFlightNote}). Reason: ${reason}`
         : `Safety mode transitioned ${current.execution_mode} → ${params.targetMode}. Reason: ${reason}`,
       `AUTHORIZED_HUMAN_${params.actorRole ?? 'OWNER'}`,
       correlationId,
@@ -241,12 +358,15 @@ export function setSafetyMode(
     );
   });
 
-  tx();
+  // Use SQLite BEGIN IMMEDIATE to serialize cleanly against concurrent gateway commits
+  tx.immediate();
 
   return {
     state: getAuthoritativeSafetyState(db, params.businessId).state,
     cancelled_queued_actions: cancelledQueued,
     invalidated_retries: invalidatedRetries,
+    aborted_pre_dispatch_actions: abortedPreDispatch,
+    in_flight_external_actions: inFlightExternalAtStop,
     ledger_entry_id: ledgerId,
   };
 }
@@ -288,3 +408,4 @@ export function listQueuedActions(db: Database.Database, businessId: string) {
     updated_at: string;
   }>;
 }
+

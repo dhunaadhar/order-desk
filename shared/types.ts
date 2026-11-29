@@ -69,7 +69,13 @@ export type ConversationStatus =
 
 export type HandlingMode = 'AI_AUTONOMOUS' | 'HUMAN_TAKEOVER' | 'PAUSED';
 
-export type ConnectionStatus = 'CONNECTED' | 'NOT_CONFIGURED' | 'ERROR' | 'SIMULATED';
+export type ConnectionStatus =
+  | 'NOT_CONFIGURED'
+  | 'CONFIGURED'
+  | 'VERIFYING'
+  | 'CONNECTED'
+  | 'ERROR'
+  | 'SIMULATED';
 
 export type MessageIntent =
   | 'NEW_ORDER'
@@ -337,9 +343,22 @@ export interface SystemSafetyState {
   business_id: string;
   execution_mode: ExecutionMode;
   emergency_stop: boolean;
+  safety_epoch: number;
   changed_by: string;
   changed_at: string;
   reason: string;
+}
+
+export interface InFlightActionSummary {
+  action_id: string;
+  ledger_id: string;
+  business_id: string;
+  action_type: ActionType;
+  target_reference: string;
+  phase: 'PRE_DISPATCH' | 'DISPATCHED_IN_FLIGHT';
+  dispatched_to_external: boolean;
+  started_at: string;
+  epoch_at_start: number;
 }
 
 export interface OutboundMessage {
@@ -349,7 +368,7 @@ export interface OutboundMessage {
   channel: ChannelType;
   recipient: string;
   content: string;
-  status: 'QUEUED' | 'SENT' | 'SIMULATED' | 'BLOCKED' | 'FAILED' | 'UNKNOWN';
+  status: 'QUEUED' | 'IN_FLIGHT' | 'SENT' | 'SIMULATED' | 'BLOCKED' | 'FAILED' | 'UNKNOWN';
   idempotency_key: string;
   provider_message_id: string | null;
   is_simulated: boolean;
@@ -375,10 +394,15 @@ export interface IntegrationConnection {
   channel: ChannelType;
   display_name: string;
   connection_status: ConnectionStatus;
+  external_account_id?: string | null;
+  oauth_status?: ConnectionStatus;
+  inbound_status?: 'READY' | 'INCOMPLETE' | 'SIMULATED' | 'NOT_APPLICABLE';
+  inbound_status_detail?: string;
   configuration_metadata: Record<string, unknown>;
   capabilities: ProviderCapabilities;
   required_env_vars: string[];
   missing_env_vars: string[];
+  setup_notes?: string;
   last_verified_at: string | null;
 }
 

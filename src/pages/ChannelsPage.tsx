@@ -24,6 +24,7 @@ const FUTURE_SCOPE_CHANNELS = [
 export function ChannelsPage() {
   const [integrations, setIntegrations] = useState<IntegrationItem[]>([]);
   const [verifying, setVerifying] = useState<string | null>(null);
+  const [watchingGmail, setWatchingGmail] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +55,40 @@ export function ChannelsPage() {
     }
   };
 
+  const handleConfigureGmailWatch = async () => {
+    setWatchingGmail(true);
+    setError(null);
+    try {
+      const res = await api.configureGmailWatch();
+      setVerifyMsg((prev) => ({
+        ...prev,
+        gmail: `Gmail watch active on ${res.watch.topicName} (historyId ${res.watch.historyId}, expires ${new Date(Number(res.watch.expiration)).toLocaleString()})`,
+      }));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to initialize Gmail Pub/Sub watch.');
+    } finally {
+      setWatchingGmail(false);
+    }
+  };
+
+  const statusTone = (status: IntegrationItem['connection_status']) => {
+    switch (status) {
+      case 'CONNECTED':
+        return 'text-emerald-700';
+      case 'CONFIGURED':
+        return 'text-sky-700';
+      case 'VERIFYING':
+        return 'text-indigo-700';
+      case 'ERROR':
+        return 'text-red-700';
+      case 'SIMULATED':
+        return 'text-amber-700';
+      default:
+        return 'text-slate-500';
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-lg p-5">
@@ -61,8 +96,10 @@ export function ChannelsPage() {
           Active Communication Channels (Mail &amp; Twilio SMS)
         </h2>
         <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-          Active production communication runs through Gmail (OAuth 2.0) and Twilio Programmable SMS, normalized into the same backend Action Gateway pipeline. Providers without live server environment credentials are honestly marked{' '}
-          <span className="font-mono font-semibold text-slate-800">NOT CONFIGURED</span> alongside exact required credentials. The Sandbox remains operational for end-to-end testing without external keys.
+          Active communication runs through Gmail (OAuth 2.0 + Google Cloud Pub/Sub) and Twilio Programmable SMS, normalized into the same backend Action Gateway pipeline. Providers with missing keys show{' '}
+          <span className="font-mono font-semibold text-slate-800">NOT CONFIGURED</span>; providers with env vars set show{' '}
+          <span className="font-mono font-semibold text-sky-700">CONFIGURED</span> until live API verification succeeds (never assumed{' '}
+          <span className="font-mono font-semibold text-emerald-700">CONNECTED</span>).
         </p>
       </div>
 
@@ -85,6 +122,8 @@ export function ChannelsPage() {
             caps.oauth_required && 'OAuth 2.0',
           ].filter(Boolean) as string[];
 
+          const displayStatus = verifying === item.provider ? 'VERIFYING' : item.connection_status;
+
           return (
             <div key={item.provider} className="p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4">
               <div className="space-y-1.5 flex-1">
@@ -93,25 +132,55 @@ export function ChannelsPage() {
                     {item.display_name}
                   </span>
                   <span className="text-slate-400">·</span>
-                  <span
-                    className={`font-mono font-semibold ${
-                      item.connection_status === 'CONNECTED'
-                        ? 'text-emerald-700'
-                        : item.connection_status === 'SIMULATED'
-                        ? 'text-amber-700'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {item.connection_status.replace('_', ' ')}
+                  <span className={`font-mono font-semibold ${statusTone(displayStatus)}`}>
+                    {displayStatus.replace('_', ' ')}
                   </span>
                   <span className="text-slate-400">·</span>
                   <span className="font-mono text-slate-500">{item.channel}</span>
+                  {item.external_account_id && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono text-slate-600">Account: {item.external_account_id}</span>
+                    </>
+                  )}
                 </div>
 
                 <p className="text-xs text-slate-600 leading-relaxed">{item.setup_notes}</p>
 
+                {item.provider === 'gmail' && (
+                  <div className="text-xs bg-slate-50 border border-slate-200 rounded-md px-3 py-2 space-y-1">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-slate-500">
+                        OAuth 2.0 API:{' '}
+                        <span className={`font-mono font-semibold ${statusTone(item.oauth_status ?? item.connection_status)}`}>
+                          {(item.oauth_status ?? item.connection_status).replace('_', ' ')}
+                        </span>
+                      </span>
+                      <span className="text-slate-300">|</span>
+                      <span className="text-slate-500">
+                        Inbound Pub/Sub:{' '}
+                        <span
+                          className={`font-mono font-semibold ${
+                            item.inbound_status === 'READY' ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {item.inbound_status ?? 'INCOMPLETE'}
+                        </span>
+                      </span>
+                    </div>
+                    {item.inbound_status_detail && (
+                      <p className="text-slate-600 leading-relaxed">{item.inbound_status_detail}</p>
+                    )}
+                  </div>
+                )}
+
                 <div className="text-xs text-slate-500">
                   Capabilities: <span className="text-slate-700">{capList.join(' · ')}</span>
+                  {item.last_verified_at && (
+                    <span className="ml-2 text-slate-400">
+                      · Last verified {new Date(item.last_verified_at).toLocaleString()}
+                    </span>
+                  )}
                 </div>
 
                 {item.missing_env_vars.length > 0 && (
@@ -127,7 +196,17 @@ export function ChannelsPage() {
                 )}
               </div>
 
-              <div className="shrink-0">
+              <div className="shrink-0 flex flex-wrap items-center gap-2">
+                {item.provider === 'gmail' && (
+                  <button
+                    type="button"
+                    disabled={watchingGmail}
+                    onClick={handleConfigureGmailWatch}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {watchingGmail ? 'Starting Watch...' : 'Init / Renew Pub/Sub Watch'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={verifying === item.provider}

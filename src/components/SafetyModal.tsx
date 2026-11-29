@@ -31,11 +31,19 @@ export function SafetyModal({ safety, userRole, onClose, onUpdated }: SafetyModa
     setSubmitting(true);
     try {
       const res = await api.setSafetyMode(targetMode, reason);
-      setFeedback(
-        res.state.emergency_stop
-          ? `EMERGENCY STOP ACTIVE. ${res.cancelled_queued_actions} queued task(s) cancelled and ${res.invalidated_retries} autonomous retry(s) invalidated. Ledger: ${res.ledger_entry_id}`
-          : `System transitioned to ${res.state.execution_mode}. Ledger: ${res.ledger_entry_id}`
-      );
+      if (res.state.emergency_stop) {
+        const inFlightNote =
+          res.in_flight_external_actions.length > 0
+            ? ` ${res.in_flight_external_actions.length} already-dispatched external action(s) remain in flight (cannot be recalled; tracked to EXECUTED, FAILED, or UNKNOWN).`
+            : ' 0 external requests were in flight.';
+        setFeedback(
+          `EMERGENCY STOP ACTIVE (epoch ${res.state.safety_epoch}). ${res.aborted_pre_dispatch_actions} pre-dispatch action(s) cancelled, ${res.cancelled_queued_actions} queued task(s) cancelled, ${res.invalidated_retries} retry(s) invalidated.${inFlightNote} Ledger: ${res.ledger_entry_id}`
+        );
+      } else {
+        setFeedback(
+          `System transitioned to ${res.state.execution_mode} (epoch ${res.state.safety_epoch}). Ledger: ${res.ledger_entry_id}`
+        );
+      }
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update safety state.');

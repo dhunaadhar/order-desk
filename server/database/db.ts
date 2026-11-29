@@ -296,6 +296,7 @@ export function initializeSchema(db: Database.Database): void {
       business_id TEXT PRIMARY KEY,
       execution_mode TEXT NOT NULL DEFAULT 'NORMAL' CHECK(execution_mode IN ('NORMAL','RESTRICTED','EMERGENCY_STOP')),
       emergency_stop INTEGER NOT NULL DEFAULT 0 CHECK(emergency_stop IN (0, 1)),
+      safety_epoch INTEGER NOT NULL DEFAULT 1,
       changed_by TEXT NOT NULL,
       changed_at TEXT NOT NULL,
       reason TEXT NOT NULL,
@@ -323,7 +324,7 @@ export function initializeSchema(db: Database.Database): void {
       channel TEXT NOT NULL,
       recipient TEXT NOT NULL,
       content TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('QUEUED','SENT','SIMULATED','BLOCKED','FAILED','UNKNOWN')),
+      status TEXT NOT NULL CHECK(status IN ('QUEUED','IN_FLIGHT','SENT','SIMULATED','BLOCKED','FAILED','UNKNOWN')),
       idempotency_key TEXT NOT NULL,
       provider_message_id TEXT,
       is_simulated INTEGER NOT NULL DEFAULT 1,
@@ -341,7 +342,9 @@ export function initializeSchema(db: Database.Database): void {
       provider TEXT NOT NULL,
       channel TEXT NOT NULL,
       display_name TEXT NOT NULL,
-      connection_status TEXT NOT NULL CHECK(connection_status IN ('CONNECTED','NOT_CONFIGURED','ERROR','SIMULATED')),
+      connection_status TEXT NOT NULL CHECK(connection_status IN ('NOT_CONFIGURED','CONFIGURED','VERIFYING','CONNECTED','ERROR','SIMULATED')),
+      external_account_id TEXT,
+      signing_secret_ref TEXT,
       configuration_metadata TEXT NOT NULL DEFAULT '{}',
       capabilities TEXT NOT NULL DEFAULT '{}',
       last_verified_at TEXT,
@@ -349,4 +352,108 @@ export function initializeSchema(db: Database.Database): void {
       UNIQUE(business_id, provider)
     );
   `);
+
+  migrateSchemaUpgrades(db);
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_integration_provider_account
+      ON integration_connections(provider, external_account_id)
+      WHERE external_account_id IS NOT NULL;
+  `);
+}
+
+/**
+ * Safely upgrades pre-existing SQLite databases on disk without losing data.
+ */
+function migrateSchemaUpgrades(db: Database.Database): void {
+  // 1. Add safety_epoch column to system_safety_state if missing
+  const safetyCols = db.prepare(`PRAGMA table_info(system_safety_state)`).all() as Array<{ name: string }>;
+  if (!safetyCols.some((c) => c.name === 'safety_epoch')) {
+    db.exec(`ALTER TABLE system_safety_state ADD COLUMN safety_epoch INTEGER NOT NULL DEFAULT 1;`);
+  }
+
+  // 2. Upgrade outbound_messages CHECK constraint to include IN_FLIGHT
+  const outSqlRow = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'outbound_messages'`)
+    .get() as { sql: string } | undefined;
+  if (outSqlRow && !outSqlRow.sql.includes("'IN_FLIGHT'")) {
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE outbound_messages_new (
+            id TEXT PRIMARY KEY,
+            business_id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            recipient TEXT NOT NULL,
+            content TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('QUEUED','IN_FLIGHT','SENT','SIMULATED','BLOCKED','FAILED','UNKNOWN')),
+            idempotency_key TEXT NOT NULL,
+            provider_message_id TEXT,
+            is_simulated INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            sent_at TEXT,
+            FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+            UNIQUE(business_id, idempotency_key)
+          );
+          INSERT INTO outbound_messages_new
+            SELECT id, business_id, conversation_id, channel, recipient, content, status,
+                   idempotency_key, provider_message_id, is_simulated, created_at, sent_at
+            FROM outbound_messages;
+          DROP TABLE outbound_messages;
+          ALTER TABLE outbound_messages_new RENAME TO outbound_messages;
+          CREATE INDEX IF NOT EXISTS idx_outbound_business ON outbound_messages(business_id, created_at DESC);
+        `);
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+
+  // 3. Upgrade integration_connections to 6-state CHECK + external_account_id + signing_secret_ref
+  const connSqlRow = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'integration_connections'`)
+    .get() as { sql: string } | undefined;
+  if (
+    connSqlRow &&
+    (!connSqlRow.sql.includes("'CONFIGURED'") ||
+      !connSqlRow.sql.includes("'VERIFYING'") ||
+      !connSqlRow.sql.includes('external_account_id'))
+  ) {
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE integration_connections_new (
+            id TEXT PRIMARY KEY,
+            business_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            connection_status TEXT NOT NULL CHECK(connection_status IN ('NOT_CONFIGURED','CONFIGURED','VERIFYING','CONNECTED','ERROR','SIMULATED')),
+            external_account_id TEXT,
+            signing_secret_ref TEXT,
+            configuration_metadata TEXT NOT NULL DEFAULT '{}',
+            capabilities TEXT NOT NULL DEFAULT '{}',
+            last_verified_at TEXT,
+            FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+            UNIQUE(business_id, provider)
+          );
+          INSERT INTO integration_connections_new (
+            id, business_id, provider, channel, display_name, connection_status,
+            external_account_id, signing_secret_ref, configuration_metadata, capabilities, last_verified_at
+          )
+          SELECT id, business_id, provider, channel, display_name, connection_status,
+                 NULL, NULL, configuration_metadata, capabilities, last_verified_at
+          FROM integration_connections;
+          DROP TABLE integration_connections;
+          ALTER TABLE integration_connections_new RENAME TO integration_connections;
+        `);
+      })();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
 }

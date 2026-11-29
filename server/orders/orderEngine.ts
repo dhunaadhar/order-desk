@@ -281,7 +281,8 @@ function resolveLineItems(
 }
 
 /**
- * Sends an outbound message strictly through the Central Action Gateway with idempotency.
+ * Sends an outbound message strictly through the Central Action Gateway with idempotency,
+ * pre-dispatch Emergency Stop cancellation barrier, and honest IN_FLIGHT / UNKNOWN tracking.
  */
 export async function sendOutboundViaGateway(
   db: Database.Database,
@@ -299,11 +300,16 @@ export async function sendOutboundViaGateway(
     isSimulated: boolean;
     simulateFailure?: boolean;
     simulateUncertain?: boolean;
+    /** Optional hook invoked after initial gateway authorization and BEFORE external dispatch commitment (used by concurrency tests). */
+    beforeDispatchHook?: () => Promise<void>;
+    /** Optional custom adapter override for deterministic concurrency/network tests. */
+    adapterOverride?: CommunicationAdapter;
   }
 ): Promise<{
   outbound: OutboundMessage | null;
   ledgerEntry: ActionLedgerEntry;
   blocked: boolean;
+  dispatchedToExternal?: boolean;
 }> {
   // Prevent duplicate outbound notifications using idempotency_key
   const existingOut = db
@@ -331,10 +337,11 @@ export async function sendOutboundViaGateway(
       outbound: { ...existingOut, is_simulated: existingOut.is_simulated === 1 },
       ledgerEntry: noopLedger,
       blocked: false,
+      dispatchedToExternal: false,
     };
   }
 
-  const adapter = getAdapterByProvider(params.provider, params.channel);
+  const adapter = params.adapterOverride ?? getAdapterByProvider(params.provider, params.channel);
 
   const gw = await executeThroughGateway(db, {
     businessId: params.businessId,
@@ -344,38 +351,69 @@ export async function sendOutboundViaGateway(
     targetReference: params.conversationId,
     payloadSummary: `Send ${params.isSimulated ? 'SIMULATED ' : ''}${params.channel} message to ${params.recipient}: "${params.content.slice(0, 90)}"`,
     correlationId: params.correlationId,
-    execute: async () => {
-      const sendRes = await adapter.sendOutbound({
-        recipient: params.recipient,
-        content: params.content,
-        idempotencyKey: params.idempotencyKey,
-        simulateFailure: params.simulateFailure,
-        simulateUncertain: params.simulateUncertain,
-      });
+    execute: async (ctx) => {
+      // Optional async pre-dispatch work (e.g., payload formatting or concurrency test barrier)
+      if (params.beforeDispatchHook) {
+        await params.beforeDispatchHook();
+      }
 
       const outId = `out_${crypto.randomUUID().slice(0, 10)}`;
-      const now = new Date().toISOString();
-      const sentAt = sendRes.status === 'SENT' || sendRes.status === 'SIMULATED' ? now : null;
+      const createdAt = new Date().toISOString();
+
+      // COMMITMENT BOUNDARY:
+      // Atomically re-checks safety_state + safety_epoch + AbortSignal inside SQLite BEGIN IMMEDIATE.
+      // If Emergency Stop intervened before this line, throws PreCommitAbortedError and NEVER calls adapter.sendOutbound!
+      // Once this returns, the outbound row exists as IN_FLIGHT (point of no return).
+      ctx.commitExternalDispatch(() => {
+        db.prepare(`
+          INSERT INTO outbound_messages (
+            id, business_id, conversation_id, channel, recipient, content,
+            status, idempotency_key, provider_message_id, is_simulated, created_at, sent_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 'IN_FLIGHT', ?, NULL, ?, ?, NULL)
+        `).run(
+          outId,
+          params.businessId,
+          params.conversationId,
+          params.channel,
+          params.recipient,
+          params.content,
+          params.idempotencyKey,
+          params.isSimulated ? 1 : 0,
+          createdAt
+        );
+      });
+
+      let sendRes: {
+        status: 'SENT' | 'SIMULATED' | 'FAILED' | 'UNKNOWN';
+        provider_message_id: string | null;
+        error?: string;
+        outcome_uncertain?: boolean;
+      };
+      try {
+        sendRes = await adapter.sendOutbound({
+          recipient: params.recipient,
+          content: params.content,
+          idempotencyKey: params.idempotencyKey,
+          simulateFailure: params.simulateFailure,
+          simulateUncertain: params.simulateUncertain,
+          signal: ctx.signal,
+        });
+      } catch (err) {
+        // Network/transport error AFTER crossing external dispatch boundary -> outcome is UNKNOWN, NEVER fabricated as CANCELLED
+        db.prepare(`UPDATE outbound_messages SET status = 'UNKNOWN' WHERE id = ?`).run(outId);
+        const uncertainErr = new Error(err instanceof Error ? err.message : 'External transport error while in flight');
+        uncertainErr.name = 'UncertainOutcomeError';
+        throw uncertainErr;
+      }
+
+      const completedAt = new Date().toISOString();
+      const sentAt = sendRes.status === 'SENT' || sendRes.status === 'SIMULATED' ? completedAt : null;
 
       db.prepare(`
-        INSERT INTO outbound_messages (
-          id, business_id, conversation_id, channel, recipient, content,
-          status, idempotency_key, provider_message_id, is_simulated, created_at, sent_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        outId,
-        params.businessId,
-        params.conversationId,
-        params.channel,
-        params.recipient,
-        params.content,
-        sendRes.status,
-        params.idempotencyKey,
-        sendRes.provider_message_id,
-        params.isSimulated ? 1 : 0,
-        now,
-        sentAt
-      );
+        UPDATE outbound_messages
+        SET status = ?, provider_message_id = ?, sent_at = ?
+        WHERE id = ?
+      `).run(sendRes.status, sendRes.provider_message_id, sentAt, outId);
 
       // Persist outbound message in conversation history if sent or simulated
       if (sendRes.status === 'SENT' || sendRes.status === 'SIMULATED') {
@@ -394,28 +432,31 @@ export async function sendOutboundViaGateway(
           params.content,
           params.correlationId,
           params.isSimulated ? 1 : 0,
-          now
+          completedAt
         );
 
         db.prepare('UPDATE conversations SET last_message_at = ? WHERE business_id = ? AND id = ?').run(
-          now,
+          completedAt,
           params.businessId,
           params.conversationId
         );
       } else if (sendRes.status === 'FAILED') {
-        // Queue an autonomous retry record so Emergency Stop retry invalidation can also be demonstrated
-        enqueueAction(db, {
-          businessId: params.businessId,
-          actionType: 'AUTONOMOUS_RETRY',
-          kind: 'AUTONOMOUS_RETRY',
-          payload: {
-            outbound_message_id: outId,
-            conversation_id: params.conversationId,
-            channel: params.channel,
-            error: sendRes.error,
-          },
-          correlationId: params.correlationId,
-        });
+        // Only queue an autonomous retry if Emergency Stop is NOT currently active
+        const latestSafety = getAuthoritativeSafetyState(db, params.businessId).state;
+        if (!latestSafety.emergency_stop) {
+          enqueueAction(db, {
+            businessId: params.businessId,
+            actionType: 'AUTONOMOUS_RETRY',
+            kind: 'AUTONOMOUS_RETRY',
+            payload: {
+              outbound_message_id: outId,
+              conversation_id: params.conversationId,
+              channel: params.channel,
+              error: sendRes.error,
+            },
+            correlationId: params.correlationId,
+          });
+        }
         throw new Error(sendRes.error || 'Outbound delivery failed');
       }
 
@@ -430,22 +471,28 @@ export async function sendOutboundViaGateway(
         idempotency_key: params.idempotencyKey,
         provider_message_id: sendRes.provider_message_id,
         is_simulated: params.isSimulated,
-        created_at: now,
+        created_at: createdAt,
         sent_at: sentAt,
       };
 
-      return { outbound, outcome_uncertain: sendRes.outcome_uncertain };
+      return { outbound, outcome_uncertain: sendRes.outcome_uncertain || sendRes.status === 'UNKNOWN' };
     },
   });
 
   if (!gw.authorized) {
-    return { outbound: null, ledgerEntry: gw.ledgerEntry, blocked: true };
+    return {
+      outbound: null,
+      ledgerEntry: gw.ledgerEntry,
+      blocked: true,
+      dispatchedToExternal: false,
+    };
   }
 
   return {
     outbound: gw.result?.outbound ?? null,
     ledgerEntry: gw.ledgerEntry,
     blocked: false,
+    dispatchedToExternal: gw.dispatchedToExternal,
   };
 }
 
@@ -902,11 +949,11 @@ export async function processInboundMessage(
               targetReference: `customer:${customer.id}`,
               payloadSummary: `Create ON_HOLD shortage order for ${customer.name} (${formatCurrency(subtotal, business.currency)}) — no stock reserved`,
               correlationId,
-              execute: () => {
+              execute: (ctx) => {
                 const ordId = `ord_${crypto.randomUUID().slice(0, 10)}`;
                 const ordNum = nextOrderNumber(db, params.businessId);
                 const ts = new Date().toISOString();
-                const tx = db.transaction(() => {
+                return ctx.commitDbMutationAtomic(() => {
                   db.prepare(`
                     INSERT INTO orders (
                       id, business_id, customer_id, order_number, status, subtotal, total, currency,
@@ -942,14 +989,13 @@ export async function processInboundMessage(
                       line.lineTotal
                     );
                   }
+                  db.prepare('UPDATE conversations SET associated_order_id = ?, status = \'NEEDS_ATTENTION\' WHERE business_id = ? AND id = ?').run(
+                    ordId,
+                    params.businessId,
+                    conversationId
+                  );
+                  return getOrderById(db, params.businessId, ordId)!;
                 });
-                tx();
-                db.prepare('UPDATE conversations SET associated_order_id = ?, status = \'NEEDS_ATTENTION\' WHERE business_id = ? AND id = ?').run(
-                  ordId,
-                  params.businessId,
-                  conversationId
-                );
-                return getOrderById(db, params.businessId, ordId)!;
               },
             });
             ledgerEntries.push(holdGw.ledgerEntry);
@@ -1003,12 +1049,12 @@ export async function processInboundMessage(
                 requested_delivery_date: interpretation.requested_delivery_date,
                 conversation_id: conversationId,
               },
-              execute: () => {
+              execute: (ctx) => {
                 const ordId = `ord_${crypto.randomUUID().slice(0, 10)}`;
                 const ordNum = nextOrderNumber(db, params.businessId);
                 const ts = new Date().toISOString();
 
-                const createTx = db.transaction(() => {
+                return ctx.commitDbMutationAtomic(() => {
                   db.prepare(`
                     INSERT INTO orders (
                       id, business_id, customer_id, order_number, status, subtotal, total, currency,
@@ -1063,25 +1109,23 @@ export async function processInboundMessage(
                       `Concurrent inventory shortage during reservation: ${reserveRes.shortages.map((s) => s.sku).join(', ')}`
                     );
                   }
+
+                  db.prepare('UPDATE conversations SET associated_order_id = ?, unread_count = 0 WHERE business_id = ? AND id = ?').run(
+                    ordId,
+                    params.businessId,
+                    conversationId
+                  );
+
+                  return getOrderById(db, params.businessId, ordId)!;
                 });
-
-                createTx();
-
-                db.prepare('UPDATE conversations SET associated_order_id = ?, unread_count = 0 WHERE business_id = ? AND id = ?').run(
-                  ordId,
-                  params.businessId,
-                  conversationId
-                );
-
-                return getOrderById(db, params.businessId, ordId)!;
               },
             });
 
             ledgerEntries.push(gwOutcome.ledgerEntry);
 
             if (!gwOutcome.authorized) {
-              blockedBySafety = gwOutcome.status === 'REJECTED';
-              const nextMsgStatus = gwOutcome.status === 'REJECTED' ? 'BLOCKED' : 'NEEDS_ATTENTION';
+              blockedBySafety = gwOutcome.status === 'REJECTED' || gwOutcome.status === 'CANCELLED';
+              const nextMsgStatus = blockedBySafety ? 'BLOCKED' : 'NEEDS_ATTENTION';
               db.prepare('UPDATE messages SET processing_status = ? WHERE id = ?').run(
                 nextMsgStatus,
                 normalized.internal_message_id
@@ -1090,56 +1134,66 @@ export async function processInboundMessage(
                 params.businessId,
                 conversationId
               );
-              pushStage('Action Gateway', gwOutcome.status === 'REJECTED' ? 'BLOCKED' : 'WARNING', gwOutcome.reason);
+              pushStage('Action Gateway', blockedBySafety ? 'BLOCKED' : 'WARNING', gwOutcome.reason);
 
-              // If RESTRICTED / approval pending (NOT Emergency Stop), create AWAITING_APPROVAL order record only if not in Emergency Stop
-              if (gwOutcome.status === 'AWAITING_APPROVAL' && !gwOutcome.safetyState.emergency_stop) {
-                const ordId = `ord_${crypto.randomUUID().slice(0, 10)}`;
-                const ordNum = nextOrderNumber(db, params.businessId);
-                const ts = new Date().toISOString();
-                db.transaction(() => {
-                  db.prepare(`
-                    INSERT INTO orders (
-                      id, business_id, customer_id, order_number, status, subtotal, total, currency,
-                      source_channel, requested_delivery_date, tracking_number, receipt_confirmed_at,
-                      receipt_confirmation_text, reservation_active, idempotency_fingerprint, notes, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, 'AWAITING_APPROVAL', ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?, ?, ?)
-                  `).run(
-                    ordId,
-                    params.businessId,
-                    customer.id,
-                    ordNum,
-                    subtotal,
-                    subtotal,
-                    business.currency,
-                    normalized.channel,
-                    interpretation.requested_delivery_date,
-                    fingerprint,
-                    gwOutcome.reason,
-                    ts,
-                    ts
-                  );
-                  for (const line of lineSummary) {
+              // If RESTRICTED / approval pending (NOT Emergency Stop), atomically verify safety inside BEGIN IMMEDIATE before inserting AWAITING_APPROVAL order
+              if (gwOutcome.status === 'AWAITING_APPROVAL') {
+                const insertedId = db
+                  .transaction(() => {
+                    const liveSafety = getAuthoritativeSafetyState(db, params.businessId);
+                    if (liveSafety.failClosed || liveSafety.state.emergency_stop) {
+                      return null;
+                    }
+                    const ordId = `ord_${crypto.randomUUID().slice(0, 10)}`;
+                    const ordNum = nextOrderNumber(db, params.businessId);
+                    const ts = new Date().toISOString();
                     db.prepare(`
-                      INSERT INTO order_items (id, order_id, product_id, sku, quantity, unit_price, line_total)
-                      VALUES (?, ?, ?, ?, ?, ?, ?)
+                      INSERT INTO orders (
+                        id, business_id, customer_id, order_number, status, subtotal, total, currency,
+                        source_channel, requested_delivery_date, tracking_number, receipt_confirmed_at,
+                        receipt_confirmation_text, reservation_active, idempotency_fingerprint, notes, created_at, updated_at
+                      ) VALUES (?, ?, ?, ?, 'AWAITING_APPROVAL', ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?, ?, ?)
                     `).run(
-                      `oi_${crypto.randomUUID().slice(0, 10)}`,
                       ordId,
-                      line.product.id,
-                      line.product.sku,
-                      line.quantity,
-                      line.unitPrice,
-                      line.lineTotal
+                      params.businessId,
+                      customer.id,
+                      ordNum,
+                      subtotal,
+                      subtotal,
+                      business.currency,
+                      normalized.channel,
+                      interpretation.requested_delivery_date,
+                      fingerprint,
+                      gwOutcome.reason,
+                      ts,
+                      ts
                     );
-                  }
-                })();
-                createdOrAffectedOrder = getOrderById(db, params.businessId, ordId);
-                db.prepare('UPDATE conversations SET associated_order_id = ? WHERE business_id = ? AND id = ?').run(
-                  ordId,
-                  params.businessId,
-                  conversationId
-                );
+                    for (const line of lineSummary) {
+                      db.prepare(`
+                        INSERT INTO order_items (id, order_id, product_id, sku, quantity, unit_price, line_total)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                      `).run(
+                        `oi_${crypto.randomUUID().slice(0, 10)}`,
+                        ordId,
+                        line.product.id,
+                        line.product.sku,
+                        line.quantity,
+                        line.unitPrice,
+                        line.lineTotal
+                      );
+                    }
+                    db.prepare('UPDATE conversations SET associated_order_id = ? WHERE business_id = ? AND id = ?').run(
+                      ordId,
+                      params.businessId,
+                      conversationId
+                    );
+                    return ordId;
+                  })
+                  .immediate();
+
+                if (insertedId) {
+                  createdOrAffectedOrder = getOrderById(db, params.businessId, insertedId);
+                }
               }
               // CRITICAL: In EMERGENCY_STOP, do NOT send any outbound message and do NOT mutate orders/inventory!
             } else if (gwOutcome.result) {
@@ -1337,23 +1391,24 @@ export async function processInboundMessage(
         targetReference: targetOrder.order_number,
         payloadSummary: `Record customer receipt confirmation for ${targetOrder.order_number}`,
         correlationId,
-        execute: () => {
-          const ts = new Date().toISOString();
-          db.prepare(
-            `UPDATE orders
-             SET status = 'CUSTOMER_RECEIPT_CONFIRMED',
-                 receipt_confirmed_at = ?,
-                 receipt_confirmation_text = ?,
-                 updated_at = ?
-             WHERE business_id = ? AND id = ?`
-          ).run(ts, normalized.content, ts, params.businessId, targetOrder.id);
-          db.prepare(`UPDATE conversations SET status = 'RESOLVED', associated_order_id = ? WHERE business_id = ? AND id = ?`).run(
-            targetOrder.id,
-            params.businessId,
-            conversationId
-          );
-          return getOrderById(db, params.businessId, targetOrder.id)!;
-        },
+        execute: (ctx) =>
+          ctx.commitDbMutationAtomic(() => {
+            const ts = new Date().toISOString();
+            db.prepare(
+              `UPDATE orders
+               SET status = 'CUSTOMER_RECEIPT_CONFIRMED',
+                   receipt_confirmed_at = ?,
+                   receipt_confirmation_text = ?,
+                   updated_at = ?
+               WHERE business_id = ? AND id = ?`
+            ).run(ts, normalized.content, ts, params.businessId, targetOrder.id);
+            db.prepare(`UPDATE conversations SET status = 'RESOLVED', associated_order_id = ? WHERE business_id = ? AND id = ?`).run(
+              targetOrder.id,
+              params.businessId,
+              conversationId
+            );
+            return getOrderById(db, params.businessId, targetOrder.id)!;
+          }),
       });
       ledgerEntries.push(gw.ledgerEntry);
       if (!gw.authorized) {
@@ -1594,17 +1649,20 @@ export async function cancelOrderThroughGateway(
     targetReference: existing.order_number,
     payloadSummary: `Cancel order ${existing.order_number} and release reserved stock. Reason: ${params.reason}`,
     correlationId,
-    execute: () => {
-      const releaseRes = releaseStockForOrderAtomic(
-        db,
-        params.businessId,
-        existing.id,
-        `Cancellation release for ${existing.order_number}: ${params.reason}`
-      );
-      const now = new Date().toISOString();
-      db.prepare(
-        `UPDATE orders SET status = 'CANCELLED', notes = ?, updated_at = ? WHERE business_id = ? AND id = ?`
-      ).run(`Cancelled: ${params.reason}`, now, params.businessId, existing.id);
+    execute: (ctx) => {
+      const releaseRes = ctx.commitDbMutationAtomic(() => {
+        const rel = releaseStockForOrderAtomic(
+          db,
+          params.businessId,
+          existing.id,
+          `Cancellation release for ${existing.order_number}: ${params.reason}`
+        );
+        const now = new Date().toISOString();
+        db.prepare(
+          `UPDATE orders SET status = 'CANCELLED', notes = ?, updated_at = ? WHERE business_id = ? AND id = ?`
+        ).run(`Cancelled: ${params.reason}`, now, params.businessId, existing.id);
+        return rel;
+      });
 
       if (releaseRes.released && releaseRes.releasedItems.length > 0) {
         const events = runRippleCancellationRelease(
@@ -1686,8 +1744,8 @@ export async function modifyOrderThroughGateway(
     correlationId,
     requiresApprovalByPolicy: requiresApproval,
     approvalReason: `Modified total ${formatCurrency(newSubtotal, business.currency)} exceeds autonomous policy limit.`,
-    execute: () => {
-      const tx = db.transaction(() => {
+    execute: (ctx) => {
+      ctx.commitDbMutationAtomic(() => {
         // Release existing reservation if active so net availability is accurate
         releaseStockForOrderAtomic(db, params.businessId, existing.id, `Releasing prior reservation for ${existing.order_number} modification`);
 
@@ -1730,8 +1788,6 @@ export async function modifyOrderThroughGateway(
           `UPDATE orders SET subtotal = ?, total = ?, notes = ?, updated_at = ? WHERE business_id = ? AND id = ?`
         ).run(newSubtotal, newSubtotal, `Modified: ${params.reason}`, now, params.businessId, existing.id);
       });
-
-      tx();
 
       rippleEvent = runRippleOrderModification(
         db,
@@ -1779,13 +1835,14 @@ export async function dispatchOrderThroughGateway(
     targetReference: existing.order_number,
     payloadSummary: `Dispatch ${existing.order_number} with verified tracking ${params.trackingNumber.trim()}`,
     correlationId,
-    execute: () => {
-      const now = new Date().toISOString();
-      db.prepare(
-        `UPDATE orders SET status = 'DISPATCHED', tracking_number = ?, updated_at = ? WHERE business_id = ? AND id = ?`
-      ).run(params.trackingNumber.trim(), now, params.businessId, existing.id);
-      return getOrderById(db, params.businessId, existing.id)!;
-    },
+    execute: (ctx) =>
+      ctx.commitDbMutationAtomic(() => {
+        const now = new Date().toISOString();
+        db.prepare(
+          `UPDATE orders SET status = 'DISPATCHED', tracking_number = ?, updated_at = ? WHERE business_id = ? AND id = ?`
+        ).run(params.trackingNumber.trim(), now, params.businessId, existing.id);
+        return getOrderById(db, params.businessId, existing.id)!;
+      }),
   });
 
   if (!gw.result) {
@@ -1839,8 +1896,8 @@ export async function approveOrderThroughGateway(
     targetReference: existing.order_number,
     payloadSummary: `Human operator approved ${existing.order_number} (${formatCurrency(existing.total, existing.currency)})`,
     correlationId,
-    execute: () => {
-      const tx = db.transaction(() => {
+    execute: (ctx) =>
+      ctx.commitDbMutationAtomic(() => {
         const res = reserveStockForOrderAtomic(
           db,
           params.businessId,
@@ -1859,10 +1916,8 @@ export async function approveOrderThroughGateway(
           params.businessId,
           existing.id
         );
-      });
-      tx();
-      return getOrderById(db, params.businessId, existing.id)!;
-    },
+        return getOrderById(db, params.businessId, existing.id)!;
+      }),
   });
 
   if (!gw.result) throw new Error(gw.reason);

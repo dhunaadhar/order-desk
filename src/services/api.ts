@@ -4,9 +4,11 @@ import type {
   BusinessMemory,
   BusinessPolicies,
   ChannelType,
+  ConnectionStatus,
   Conversation,
   Customer,
   ExecutionMode,
+  InFlightActionSummary,
   InboundProcessingResult,
   InventoryMovement,
   MessageRecord,
@@ -137,7 +139,11 @@ export interface IntegrationItem {
   provider: string;
   channel: ChannelType;
   display_name: string;
-  connection_status: 'CONNECTED' | 'NOT_CONFIGURED' | 'ERROR' | 'SIMULATED';
+  connection_status: ConnectionStatus;
+  external_account_id?: string | null;
+  oauth_status?: ConnectionStatus;
+  inbound_status?: 'READY' | 'INCOMPLETE' | 'SIMULATED' | 'NOT_APPLICABLE';
+  inbound_status_detail?: string;
   capabilities: {
     inbound_webhooks: boolean;
     outbound_messages: boolean;
@@ -152,6 +158,7 @@ export interface IntegrationItem {
   missing_env_vars: string[];
   setup_notes: string;
   last_verified_at: string | null;
+  configuration_metadata?: Record<string, unknown>;
 }
 
 export const api = {
@@ -189,12 +196,15 @@ export const api = {
         created_at: string;
         updated_at: string;
       }>;
+      in_flight_actions: InFlightActionSummary[];
     }>('/api/safety'),
   setSafetyMode: (mode: ExecutionMode, reason: string) =>
     request<{
       state: SystemSafetyState;
       cancelled_queued_actions: number;
       invalidated_retries: number;
+      aborted_pre_dispatch_actions: number;
+      in_flight_external_actions: InFlightActionSummary[];
       ledger_entry_id: string;
     }>('/api/safety/mode', {
       method: 'POST',
@@ -370,10 +380,25 @@ export const api = {
 
   getIntegrations: () => request<{ integrations: IntegrationItem[] }>('/api/integrations'),
   verifyIntegration: (provider: string) =>
-    request<{ verification: { ok: boolean; status: string; detail: string } }>(
-      `/api/integrations/${encodeURIComponent(provider)}/verify`,
-      { method: 'POST' }
-    ),
+    request<{
+      verification: {
+        ok: boolean;
+        status: ConnectionStatus;
+        detail: string;
+        external_account_id?: string | null;
+        oauth_status?: ConnectionStatus;
+        inbound_status?: 'READY' | 'INCOMPLETE' | 'SIMULATED' | 'NOT_APPLICABLE';
+        inbound_status_detail?: string;
+      };
+    }>(`/api/integrations/${encodeURIComponent(provider)}/verify`, { method: 'POST' }),
+  configureGmailWatch: (topicName?: string) =>
+    request<{
+      ok: boolean;
+      watch: { historyId: string; expiration: string; topicName: string; configuredAt: string };
+    }>('/api/integrations/gmail/watch', {
+      method: 'POST',
+      body: JSON.stringify(topicName ? { topic_name: topicName } : {}),
+    }),
 
   getSettings: () =>
     request<{

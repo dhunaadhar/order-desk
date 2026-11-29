@@ -1,9 +1,54 @@
 import type Database from 'better-sqlite3';
 import crypto from 'crypto';
 import type { ActionLedgerEntry, ActionStatus, ActionType, SystemSafetyState } from '../../shared/types.js';
-import { enqueueAction, getAuthoritativeSafetyState } from '../safety/safetyService.js';
+import {
+  enqueueAction,
+  getAuthoritativeSafetyState,
+  getInFlightAction,
+  markInFlightActionDispatched,
+  registerInFlightAction,
+  unregisterInFlightAction,
+} from '../safety/safetyService.js';
 
 export type ActorKind = 'AI_AGENT' | 'HUMAN' | 'SYSTEM' | 'RETRY_WORKER';
+
+export class PreCommitAbortedError extends Error {
+  public readonly authorizationResult: string;
+  constructor(message: string, authorizationResult = 'CANCELLED_BY_EMERGENCY_STOP_BEFORE_COMMIT') {
+    super(message);
+    this.name = 'PreCommitAbortedError';
+    this.authorizationResult = authorizationResult;
+  }
+}
+
+export class UncertainOutcomeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UncertainOutcomeError';
+  }
+}
+
+export interface GatewayExecutionContext {
+  actionId: string;
+  ledgerId: string;
+  epochAtStart: number;
+  signal: AbortSignal;
+  /**
+   * Commits a database-local mutation atomically inside SQLite BEGIN IMMEDIATE.
+   * Re-reads system_safety_state + safety_epoch inside the write lock so a concurrent
+   * human EMERGENCY_STOP can NEVER interleave between authorization and commit.
+   */
+  commitDbMutationAtomic: <R>(fn: () => R) => R;
+  /**
+   * Explicit commitment boundary immediately prior to crossing an external network transport
+   * (Twilio SMS, Gmail API, etc.). Runs a synchronous BEGIN IMMEDIATE safety + epoch check.
+   * - If EMERGENCY_STOP activated before this point, throws PreCommitAbortedError and NO external
+   *   request is sent.
+   * - Otherwise atomically marks the action DISPATCHED_IN_FLIGHT (point of no return) and executes
+   *   `onCommitRecord` (e.g., inserting the outbound_messages row in IN_FLIGHT state).
+   */
+  commitExternalDispatch: (onCommitRecord?: () => void) => void;
+}
 
 export interface GatewayRequest<TResult = unknown> {
   businessId: string;
@@ -17,10 +62,10 @@ export interface GatewayRequest<TResult = unknown> {
   approvalReason?: string;
   pendingPayload?: Record<string, unknown>;
   /**
-   * The actual side-effect executor. It is ONLY called if the Action Gateway
-   * authorizes execution after reading the authoritative safety state.
+   * The actual side-effect executor. Receives GatewayExecutionContext providing
+   * atomic pre-commit / pre-dispatch safety barriers and AbortSignal.
    */
-  execute: () => Promise<TResult> | TResult;
+  execute: (ctx: GatewayExecutionContext) => Promise<TResult> | TResult;
 }
 
 export interface GatewayOutcome<TResult = unknown> {
@@ -31,6 +76,7 @@ export interface GatewayOutcome<TResult = unknown> {
   ledgerEntry: ActionLedgerEntry;
   safetyState: SystemSafetyState;
   queuedActionId?: string;
+  dispatchedToExternal?: boolean;
 }
 
 function insertLedgerRow(db: Database.Database, entry: ActionLedgerEntry): void {
@@ -61,21 +107,41 @@ function updateLedgerRow(
   id: string,
   status: ActionStatus,
   failureReason: string | null,
-  completedAt: string | null
+  completedAt: string | null,
+  authorizationResultOverride?: string
 ): void {
-  db.prepare(`
-    UPDATE action_ledger
-    SET action_status = ?, failure_reason = ?, completed_at = ?
-    WHERE id = ?
-  `).run(status, failureReason, completedAt, id);
+  if (authorizationResultOverride) {
+    db.prepare(`
+      UPDATE action_ledger
+      SET action_status = ?, authorization_result = ?, failure_reason = ?, completed_at = ?
+      WHERE id = ?
+    `).run(status, authorizationResultOverride, failureReason, completedAt, id);
+  } else {
+    db.prepare(`
+      UPDATE action_ledger
+      SET action_status = ?, failure_reason = ?, completed_at = ?
+      WHERE id = ?
+    `).run(status, failureReason, completedAt, id);
+  }
 }
 
 /**
  * Central Action Gateway.
  * Every consequential business mutation or outbound communication MUST flow through
- * this gateway. It checks the authoritative database safety state immediately before
- * executing, fails closed if unreadable, enforces NORMAL / RESTRICTED / EMERGENCY_STOP
- * modes, records every decision in action_ledger, and handles uncertain in-flight outcomes.
+ * this gateway.
+ *
+ * Concurrency & Commitment Model:
+ * 1. Initial authorization reads authoritative `system_safety_state` + `safety_epoch` (fail-closed).
+ * 2. Database-local mutations commit inside `commitDbMutationAtomic` (SQLite `BEGIN IMMEDIATE`),
+ *    re-verifying `emergency_stop === 0` and `safety_epoch === epochAtStart` inside the write lock.
+ * 3. External side effects (Twilio/Gmail) register in `inFlightRegistry` in `PRE_DISPATCH` phase,
+ *    then cross `commitExternalDispatch` (`BEGIN IMMEDIATE` safety + epoch + AbortSignal barrier)
+ *    immediately before the network call.
+ *    - If Emergency Stop fires before `commitExternalDispatch`, the action is cleanly CANCELLED
+ *      before any external request is sent.
+ *    - Once `commitExternalDispatch` succeeds, the action is `DISPATCHED_IN_FLIGHT` (point of no return).
+ *      If Emergency Stop fires afterward, ORDER DESK never claims the already-sent external request
+ *      was recalled; it tracks the outcome accurately to EXECUTED, FAILED, or UNKNOWN.
  */
 export async function executeThroughGateway<TResult>(
   db: Database.Database,
@@ -83,11 +149,11 @@ export async function executeThroughGateway<TResult>(
 ): Promise<GatewayOutcome<TResult>> {
   const now = new Date().toISOString();
   const ledgerId = `act_${crypto.randomUUID().slice(0, 10)}`;
+  const actionId = `inf_${crypto.randomUUID().slice(0, 10)}`;
   const requestedBy = req.actorKind === 'HUMAN' ? `HUMAN:${req.actorId}` : `${req.actorKind}:${req.actorId}`;
 
   // 1. Read authoritative safety state immediately before execution (fail closed)
   const { state: safetyState, failClosed } = getAuthoritativeSafetyState(db, req.businessId);
-
   const isAutonomous = req.actorKind !== 'HUMAN';
 
   // 2. Fail closed or EMERGENCY_STOP blocks all autonomous consequential actions
@@ -123,6 +189,7 @@ export async function executeThroughGateway<TResult>(
       reason,
       ledgerEntry: entry,
       safetyState,
+      dispatchedToExternal: false,
     };
   }
 
@@ -167,10 +234,22 @@ export async function executeThroughGateway<TResult>(
       ledgerEntry: entry,
       safetyState,
       queuedActionId: queuedId,
+      dispatchedToExternal: false,
     };
   }
 
-  // 4. Record AUTHORIZED before invoking side-effect (so in-flight crash/timeout is traceable)
+  // 4. Register in-flight tracker and record AUTHORIZED before invoking side-effect
+  const epochAtStart = safetyState.safety_epoch;
+  const inFlightRec = registerInFlightAction({
+    action_id: actionId,
+    ledger_id: ledgerId,
+    business_id: req.businessId,
+    action_type: req.actionType,
+    target_reference: req.targetReference,
+    epoch_at_start: epochAtStart,
+    isAutonomous,
+  });
+
   const authResult = isAutonomous ? 'AUTHORIZED_NORMAL_POLICY' : 'AUTHORIZED_HUMAN';
   const entry: ActionLedgerEntry = {
     id: ledgerId,
@@ -188,10 +267,60 @@ export async function executeThroughGateway<TResult>(
   };
   insertLedgerRow(db, entry);
 
-  // 5. Execute the consequential action and record final outcome (EXECUTED / FAILED / UNKNOWN)
+  const assertSafetyBeforeCommit = (boundaryName: string) => {
+    if (isAutonomous && inFlightRec.abortController.signal.aborted) {
+      throw new PreCommitAbortedError(
+        `Aborted before ${boundaryName}: Emergency Stop intervened concurrently.`,
+        'CANCELLED_BY_EMERGENCY_STOP_BEFORE_COMMIT'
+      );
+    }
+    const { state: latest, failClosed: latestFailClosed } = getAuthoritativeSafetyState(db, req.businessId);
+    if (latestFailClosed) {
+      throw new PreCommitAbortedError(
+        `Aborted before ${boundaryName}: FAIL-CLOSED (${latest.reason}).`,
+        'DENIED_FAIL_CLOSED_AT_COMMIT'
+      );
+    }
+    if (isAutonomous && (latest.emergency_stop || latest.execution_mode === 'RESTRICTED' || latest.safety_epoch !== epochAtStart)) {
+      throw new PreCommitAbortedError(
+        `Aborted before ${boundaryName}: safety state changed concurrently (${latest.execution_mode}, epoch ${epochAtStart} -> ${latest.safety_epoch}).`,
+        latest.emergency_stop
+          ? 'CANCELLED_BY_EMERGENCY_STOP_BEFORE_COMMIT'
+          : 'CANCELLED_BY_SAFETY_EPOCH_CHANGE'
+      );
+    }
+  };
+
+  const ctx: GatewayExecutionContext = {
+    actionId,
+    ledgerId,
+    epochAtStart,
+    signal: inFlightRec.abortController.signal,
+    commitDbMutationAtomic<R>(fn: () => R): R {
+      const tx = db.transaction(() => {
+        assertSafetyBeforeCommit('database commit');
+        return fn();
+      });
+      return tx.immediate();
+    },
+    commitExternalDispatch(onCommitRecord?: () => void): void {
+      const tx = db.transaction(() => {
+        assertSafetyBeforeCommit('external provider dispatch');
+        // Point of no return: atomically mark action as DISPATCHED_IN_FLIGHT while holding SQLite write lock
+        markInFlightActionDispatched(actionId);
+        if (onCommitRecord) {
+          onCommitRecord();
+        }
+      });
+      tx.immediate();
+    },
+  };
+
+  // 5. Execute the consequential action and record final outcome (EXECUTED / CANCELLED / FAILED / UNKNOWN)
   try {
-    const result = await req.execute();
+    const result = await req.execute(ctx);
     const completedAt = new Date().toISOString();
+    const wasDispatched = getInFlightAction(actionId)?.dispatched_to_external === true;
 
     // Support explicit uncertain outcome reporting from external providers
     const isUnknown =
@@ -200,9 +329,14 @@ export async function executeThroughGateway<TResult>(
       'outcome_uncertain' in result &&
       (result as { outcome_uncertain?: boolean }).outcome_uncertain === true;
 
+    const latestSafety = getAuthoritativeSafetyState(db, req.businessId).state;
+    const stoppedWhileInFlight = isAutonomous && wasDispatched && latestSafety.emergency_stop;
+
     const finalStatus: ActionStatus = isUnknown ? 'UNKNOWN' : 'EXECUTED';
     const failureReason = isUnknown
       ? 'External provider did not confirm delivery status; outcome marked UNKNOWN without fabricating recall.'
+      : stoppedWhileInFlight
+      ? 'Completed after Emergency Stop was activated while external request was already in flight (already-submitted external messages cannot be recalled).'
       : null;
 
     updateLedgerRow(db, ledgerId, finalStatus, failureReason, completedAt);
@@ -214,35 +348,59 @@ export async function executeThroughGateway<TResult>(
       authorized: true,
       status: finalStatus,
       result,
-      reason: isUnknown ? failureReason! : 'Authorized and executed via Action Gateway.',
+      reason: failureReason ?? 'Authorized and executed via Action Gateway.',
       ledgerEntry: entry,
-      safetyState,
+      safetyState: latestSafety,
+      dispatchedToExternal: wasDispatched,
     };
   } catch (err) {
     const completedAt = new Date().toISOString();
+    const wasDispatched = getInFlightAction(actionId)?.dispatched_to_external === true;
     const msg = err instanceof Error ? err.message : 'Action execution failed';
-    const isUnknownError = err instanceof Error && err.name === 'UncertainOutcomeError';
-    const finalStatus: ActionStatus = isUnknownError ? 'UNKNOWN' : 'FAILED';
+    const latestSafety = getAuthoritativeSafetyState(db, req.businessId).state;
 
-    updateLedgerRow(db, ledgerId, finalStatus, msg, completedAt);
+    if (err instanceof PreCommitAbortedError && !wasDispatched) {
+      updateLedgerRow(db, ledgerId, 'CANCELLED', msg, completedAt, err.authorizationResult);
+      entry.action_status = 'CANCELLED';
+      entry.authorization_result = err.authorizationResult;
+      entry.failure_reason = msg;
+      entry.completed_at = completedAt;
+
+      return {
+        authorized: false,
+        status: 'CANCELLED',
+        reason: msg,
+        ledgerEntry: entry,
+        safetyState: latestSafety,
+        dispatchedToExternal: false,
+      };
+    }
+
+    const isUnknownError =
+      err instanceof UncertainOutcomeError ||
+      (err instanceof Error && err.name === 'UncertainOutcomeError') ||
+      (err instanceof Error && err.name === 'AbortError' && wasDispatched);
+
+    const finalStatus: ActionStatus = isUnknownError ? 'UNKNOWN' : 'FAILED';
+    const finalMsg = isUnknownError
+      ? `${msg} (External request was already in flight; provider outcome cannot be established and already-sent requests cannot be recalled.)`
+      : msg;
+
+    updateLedgerRow(db, ledgerId, finalStatus, finalMsg, completedAt);
     entry.action_status = finalStatus;
-    entry.failure_reason = msg;
+    entry.failure_reason = finalMsg;
     entry.completed_at = completedAt;
 
     return {
       authorized: true,
       status: finalStatus,
-      reason: msg,
+      reason: finalMsg,
       ledgerEntry: entry,
-      safetyState,
+      safetyState: latestSafety,
+      dispatchedToExternal: wasDispatched,
     };
-  }
-}
-
-export class UncertainOutcomeError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'UncertainOutcomeError';
+  } finally {
+    unregisterInFlightAction(actionId);
   }
 }
 
@@ -287,3 +445,4 @@ export function listActionLedger(
     )
     .all(...params) as ActionLedgerEntry[];
 }
+
